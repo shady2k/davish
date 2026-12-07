@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="{{.Language}}" dir="{{.Direction}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Text.Title}}</title>
+  <link rel="stylesheet" href="./panel.css">
+</head>
+<body>
+  <main>
+    <h1>{{.Text.Title}} · <bdi>{{.Host}}</bdi></h1>
+    {{if .Error}}
+    <p role="alert">{{.Error}}</p>
+    {{else if not .Rows}}
+    <p role="status">{{.Text.Empty}}</p>
+    {{else}}
+    <ul aria-label="{{.Text.Title}}">
+      {{range .Rows}}
+      <li><bdi>{{.Name}}</bdi><bdi>{{.Description}}</bdi><bdi>{{.State}}</bdi></li>
+      {{end}}
+    </ul>
+    {{end}}
+  </main>
+</body>
+</html>

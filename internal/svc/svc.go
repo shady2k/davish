@@ -63,8 +63,13 @@ func (s *Service) asRoot(ctx context.Context, serverID, line string, refused err
 // List returns the server's service units sorted by name. It asks for JSON
 // (systemd 245+) and falls back to the plain table on older systems.
 func (s *Service) List(ctx context.Context, serverID string) ([]Unit, error) {
+	return List(ctx, s.run, serverID)
+}
+
+// List reads services through a command source without wiring service actions.
+func List(ctx context.Context, source runner.CommandRunner, serverID string) ([]Unit, error) {
 	base := []string{"list-units", "--type=service", "--all", "--no-pager"}
-	res, err := s.run.Run(ctx, serverID, app, shellx.Cmd("systemctl", append(base, "--output=json")...))
+	res, err := source.Run(ctx, serverID, app, shellx.Cmd("systemctl", append(base, "--output=json")...))
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +80,7 @@ func (s *Service) List(ctx context.Context, serverID string) ([]Unit, error) {
 	if err != nil {
 		// Before 245, --output only applied to journal lines and the
 		// table was printed anyway.
-		res, err = s.run.Run(ctx, serverID, app, shellx.Cmd("systemctl", append(base, "--plain", "--no-legend")...))
+		res, err = source.Run(ctx, serverID, app, shellx.Cmd("systemctl", append(base, "--plain", "--no-legend")...))
 		if err != nil {
 			return nil, err
 		}
