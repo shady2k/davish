@@ -5,32 +5,32 @@ import (
 	"strings"
 	"testing"
 
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 type fakeRun struct {
 	lines  []string
 	inputs []string
-	reply  func(line string) audit.Result
+	reply  func(line string) runner.Result
 }
 
-func (f *fakeRun) RunInput(_ context.Context, _, _, line string, stdin []byte) (audit.Result, error) {
+func (f *fakeRun) RunInput(_ context.Context, _, _, line string, stdin []byte) (runner.Result, error) {
 	f.lines = append(f.lines, line)
 	f.inputs = append(f.inputs, string(stdin))
 	return f.reply(line), nil
 }
 
 func TestListFallsBackToSudo(t *testing.T) {
-	f := &fakeRun{reply: func(line string) audit.Result {
+	f := &fakeRun{reply: func(line string) runner.Result {
 		switch {
 		case strings.HasPrefix(line, "mysql"):
-			return audit.Result{Exit: 1, Stderr: []byte("ERROR 1698 (28000): Access denied for user 'dev'@'localhost'")}
+			return runner.Result{Exit: 1, Stderr: []byte("ERROR 1698 (28000): Access denied for user 'dev'@'localhost'")}
 		case strings.HasPrefix(line, "sudo -n mysql"):
-			return audit.Result{Stdout: []byte("shop\t1048576\nblog\t0\n")}
+			return runner.Result{Stdout: []byte("shop\t1048576\nblog\t0\n")}
 		case strings.HasPrefix(line, "runuser"):
-			return audit.Result{Exit: 1, Stderr: []byte("runuser: may not be used by non-root users")}
+			return runner.Result{Exit: 1, Stderr: []byte("runuser: may not be used by non-root users")}
 		default:
-			return audit.Result{Exit: 1, Stderr: []byte("sudo: a password is required")}
+			return runner.Result{Exit: 1, Stderr: []byte("sudo: a password is required")}
 		}
 	}}
 	s := New(f)
@@ -56,7 +56,7 @@ func TestListFallsBackToSudo(t *testing.T) {
 }
 
 func TestMissing(t *testing.T) {
-	s := New(&fakeRun{reply: func(string) audit.Result { return audit.Result{Exit: 127} }})
+	s := New(&fakeRun{reply: func(string) runner.Result { return runner.Result{Exit: 127} }})
 	es, _ := s.List(context.Background(), "srv")
 	if es[0].Installed || es[1].Installed {
 		t.Errorf("engines = %+v", es)

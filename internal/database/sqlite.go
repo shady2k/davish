@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -56,7 +56,7 @@ func sqliteLine(prefix []string, file string) string {
 // runSQLite runs sql on file as the user, then through sudo -n when the
 // user may not read it.
 func (s *Service) runSQLite(ctx context.Context, serverID, file, sql string) (string, bool, error) {
-	var last audit.Result
+	var last runner.Result
 	for _, p := range [][]string{{}, {"sudo", "-n"}} {
 		res, err := s.run.RunInput(ctx, serverID, app, sqliteLine(p, file), []byte(sql))
 		if err != nil {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 func TestPlanSetup(t *testing.T) {
@@ -78,13 +78,13 @@ type fakeRunner struct {
 	calls int
 }
 
-func (f *fakeRunner) RunLine(context.Context, string, string, string) (audit.Result, error) {
+func (f *fakeRunner) RunLine(context.Context, string, string, string) (runner.Result, error) {
 	out := ""
 	if f.calls < len(f.outs) {
 		out = f.outs[f.calls]
 	}
 	f.calls++
-	return audit.Result{Stdout: []byte(out)}, nil
+	return runner.Result{Stdout: []byte(out)}, nil
 }
 
 func TestServiceSetup(t *testing.T) {

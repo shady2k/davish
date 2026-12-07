@@ -16,18 +16,12 @@ import (
 	"time"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
 // app is the name commands are recorded under in the audit log.
 const app = "docker"
-
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	Run(ctx context.Context, serverID, app string, cmd shellx.Command) (audit.Result, error)
-	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-}
 
 // Container is one row of docker ps -a.
 type Container struct {
@@ -61,7 +55,7 @@ const (
 )
 
 // read runs a command that only reads, within limit.
-func (s *Service) read(ctx context.Context, serverID string, cmd shellx.Command, limit time.Duration) (audit.Result, error) {
+func (s *Service) read(ctx context.Context, serverID string, cmd shellx.Command, limit time.Duration) (runner.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	res, err := s.exec(ctx, serverID, cmd)
@@ -73,7 +67,7 @@ func (s *Service) read(ctx context.Context, serverID string, cmd shellx.Command,
 
 // Service talks to the docker or podman CLI on each server.
 type Service struct {
-	run   Runner
+	run   runner.ShellRunner
 	root  Root
 	conns Conns
 
@@ -85,7 +79,7 @@ type Service struct {
 }
 
 // New creates the service.
-func New(run Runner) *Service {
+func New(run runner.ShellRunner) *Service {
 	return &Service{run: run, avail: map[string][]Runtime{}, chosen: map[string]string{}}
 }
 
@@ -290,7 +284,7 @@ func size(s string) int64 {
 }
 
 // checkExit maps a failed docker command to an error code.
-func checkExit(res audit.Result) error {
+func checkExit(res runner.Result) error {
 	if res.Exit == 0 {
 		return nil
 	}

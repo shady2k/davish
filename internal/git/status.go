@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -159,7 +159,7 @@ func installFor(files []string) string {
 }
 
 // gitError maps a failed git run to an error the UI can explain.
-func gitError(res audit.Result) error {
+func gitError(res runner.Result) error {
 	if res.Exit == 0 {
 		return nil
 	}

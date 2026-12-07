@@ -8,13 +8,13 @@ import (
 	"strings"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
 // Root runs a command as root for a user who is not (sudo.Keeper).
 type Root interface {
-	Run(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error)
+	Run(ctx context.Context, serverID, app, line string, stdin []byte) (runner.Result, error)
 }
 
 // UseRoot lets Disk measure, clean and empty what needs root through r
@@ -25,20 +25,20 @@ func (s *Service) UseRoot(r Root) { s.root = r }
 // measureAsRoot runs a read-only line as root when that needs no prompt.
 // ok is false when sudo needs a password Davish does not have (locked) or
 // the user cannot use sudo, so the caller measures as the user instead.
-func (s *Service) measureAsRoot(ctx context.Context, serverID, line string) (res audit.Result, ok, locked bool, err error) {
+func (s *Service) measureAsRoot(ctx context.Context, serverID, line string) (res runner.Result, ok, locked bool, err error) {
 	if s.root == nil {
-		return audit.Result{}, false, false, nil
+		return runner.Result{}, false, false, nil
 	}
 	res, err = s.root.Run(ctx, serverID, app, line, nil)
 	switch codeOf(err) {
 	case "":
 		return res, err == nil, false, err
 	case apperr.SudoPasswordRequired, apperr.SudoPasswordWrong:
-		return audit.Result{}, false, true, nil
+		return runner.Result{}, false, true, nil
 	case apperr.CmdNeedsRoot:
-		return audit.Result{}, false, false, nil
+		return runner.Result{}, false, false, nil
 	}
-	return audit.Result{}, false, false, err
+	return runner.Result{}, false, false, err
 }
 
 // untrusted is what Disk answers when emptying a file as root could be

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 func TestDumpLine(t *testing.T) {
@@ -28,7 +28,7 @@ func TestRestoreLine(t *testing.T) {
 }
 
 func TestRestoreCommandChecks(t *testing.T) {
-	s := New(&fakeRun{reply: func(string) audit.Result { return audit.Result{} }})
+	s := New(&fakeRun{reply: func(string) runner.Result { return runner.Result{} }})
 	for _, f := range []string{"rel.sql", "/a.txt", "/a/../b.sql"} {
 		if _, err := s.RestoreCommand(context.Background(), "srv", MySQL, "shop", f); err == nil {
 			t.Errorf("%q accepted", f)

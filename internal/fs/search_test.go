@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 func TestSearchLine(t *testing.T) {
@@ -156,10 +156,10 @@ func TestCleanTextCaps(t *testing.T) {
 // blockingRunner answers only when the search is canceled.
 type blockingRunner struct{ started chan struct{} }
 
-func (b blockingRunner) RunLine(ctx context.Context, _, _, _ string) (audit.Result, error) {
+func (b blockingRunner) RunLine(ctx context.Context, _, _, _ string) (runner.Result, error) {
 	close(b.started)
 	<-ctx.Done()
-	return audit.Result{}, ctx.Err()
+	return runner.Result{}, ctx.Err()
 }
 
 func TestCancelSearch(t *testing.T) {

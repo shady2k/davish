@@ -11,18 +11,12 @@ import (
 	"strings"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
 // app is the name commands are recorded under in the audit log.
 const app = "services"
-
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	Run(ctx context.Context, serverID, app string, cmd shellx.Command) (audit.Result, error)
-	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-}
 
 // Unit is one row of systemctl list-units.
 type Unit struct {
@@ -35,18 +29,18 @@ type Unit struct {
 
 // Service talks to systemd on each server.
 type Service struct {
-	run  Runner
+	run  runner.ShellRunner
 	root Root
 }
 
 // New creates the service.
-func New(run Runner) *Service {
+func New(run runner.ShellRunner) *Service {
 	return &Service{run: run}
 }
 
 // Root runs a command as root for a user who is not (sudo.Keeper).
 type Root interface {
-	Run(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error)
+	Run(ctx context.Context, serverID, app, line string, stdin []byte) (runner.Result, error)
 }
 
 // UseRoot lets actions the server refuses for lack of root run again as
@@ -164,7 +158,7 @@ func CheckUnit(unit string) error {
 }
 
 // checkExit maps a failed systemctl or journalctl to an error code.
-func checkExit(res audit.Result) error {
+func checkExit(res runner.Result) error {
 	if res.Exit == 0 {
 		return nil
 	}

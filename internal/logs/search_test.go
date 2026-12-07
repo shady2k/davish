@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 func TestSearchLine(t *testing.T) {
@@ -134,11 +134,11 @@ func TestParseSearch(t *testing.T) {
 }
 
 type fakeRunner struct {
-	results []audit.Result
+	results []runner.Result
 	lines   []string
 }
 
-func (f *fakeRunner) RunLine(_ context.Context, _, _, line string) (audit.Result, error) {
+func (f *fakeRunner) RunLine(_ context.Context, _, _, line string) (runner.Result, error) {
 	f.lines = append(f.lines, line)
 	r := f.results[0]
 	f.results = f.results[1:]
@@ -146,7 +146,7 @@ func (f *fakeRunner) RunLine(_ context.Context, _, _, line string) (audit.Result
 }
 
 func TestSearchFallsBackToGrep(t *testing.T) {
-	run := &fakeRunner{results: []audit.Result{
+	run := &fakeRunner{results: []runner.Result{
 		{Stderr: []byte("Compiled without pattern matching support\nexit:1\n")},
 		{Stdout: []byte("2026-11-16 boom\n"), Stderr: []byte("Hint: You are currently not seeing messages from other users and the system.\nexit:0\n")},
 	}}
@@ -161,7 +161,7 @@ func TestSearchFallsBackToGrep(t *testing.T) {
 }
 
 func TestSearchFailure(t *testing.T) {
-	run := &fakeRunner{results: []audit.Result{
+	run := &fakeRunner{results: []runner.Result{
 		{Stderr: []byte("grep: /var/log/secure: Permission denied\nexit:2\n")},
 	}}
 	_, err := NewSearcher(run).Search(context.Background(), "srv", Source{Kind: KindFile, Target: "/var/log/secure"}, SearchQuery{Query: "x"}, "")

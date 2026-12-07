@@ -11,7 +11,7 @@ import (
 	"text/template"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -243,7 +243,7 @@ func (s *Service) Create(ctx context.Context, serverID string, n NewSite, config
 
 // created reads what a create or edit line did, and runs it again as root
 // when the server refused the writes.
-func (s *Service) created(ctx context.Context, serverID, command string, res audit.Result, sudo string) (CreateResult, error) {
+func (s *Service) created(ctx context.Context, serverID, command string, res runner.Result, sudo string) (CreateResult, error) {
 	r, err := createResult(string(res.Stderr), res.Exit, sudo)
 	if err != nil || !r.NeedsRoot {
 		return r, err

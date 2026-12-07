@@ -9,7 +9,7 @@ import (
 	"github.com/pkg/sftp"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -210,34 +210,34 @@ func TestContainerSitesManaged(t *testing.T) {
 // fakeRun answers the command lines it knows and records them all.
 type fakeRun struct {
 	t   *testing.T
-	out map[string]audit.Result
+	out map[string]runner.Result
 	ran []string
 }
 
-func (f *fakeRun) Run(ctx context.Context, serverID, app string, cmd shellx.Command) (audit.Result, error) {
+func (f *fakeRun) Run(ctx context.Context, serverID, app string, cmd shellx.Command) (runner.Result, error) {
 	return f.RunLine(ctx, serverID, app, cmd.String())
 }
 
-func (f *fakeRun) RunLine(_ context.Context, _, _, line string) (audit.Result, error) {
+func (f *fakeRun) RunLine(_ context.Context, _, _, line string) (runner.Result, error) {
 	f.ran = append(f.ran, line)
 	if r, ok := f.out[line]; ok {
 		return r, nil
 	}
 	f.t.Errorf("unexpected command: %s", line)
-	return audit.Result{Exit: 1}, nil
+	return runner.Result{Exit: 1}, nil
 }
 
 // fakeRoot runs lines as root: from out, or with err.
 type fakeRoot struct {
-	out map[string]audit.Result
+	out map[string]runner.Result
 	err error
 	ran []string
 }
 
-func (f *fakeRoot) Run(_ context.Context, _, _, line string, _ []byte) (audit.Result, error) {
+func (f *fakeRoot) Run(_ context.Context, _, _, line string, _ []byte) (runner.Result, error) {
 	f.ran = append(f.ran, line)
 	if f.err != nil {
-		return audit.Result{}, f.err
+		return runner.Result{}, f.err
 	}
 	return f.out[line], nil
 }
@@ -256,16 +256,16 @@ type discard struct{}
 
 func (discard) Emit(string, any) {}
 
-func newFake(t *testing.T, bin string, out map[string]audit.Result) (*Service, *fakeRun) {
+func newFake(t *testing.T, bin string, out map[string]runner.Result) (*Service, *fakeRun) {
 	run := &fakeRun{t: t, out: out}
 	s := New(run, noConns{}, discard{})
 	s.UseEngine(engine(bin))
 	return s, run
 }
 
-func ok(stdout []byte) audit.Result { return audit.Result{Stdout: stdout} }
+func ok(stdout []byte) runner.Result { return runner.Result{Stdout: stdout} }
 
-func failed(stderr string) audit.Result { return audit.Result{Exit: 1, Stderr: []byte(stderr)} }
+func failed(stderr string) runner.Result { return runner.Result{Exit: 1, Stderr: []byte(stderr)} }
 
 const denied = "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: Get \"http://%2Fvar%2Frun%2Fdocker.sock/v1.47/containers/web/json\": dial unix /var/run/docker.sock: connect: permission denied"
 
@@ -278,7 +278,7 @@ func TestContainerList(t *testing.T) {
 			"  ssl_certificate /opt/elsewhere.pem;\n}\n"},
 		entry{name: "nginx/ssl/app.pem", body: string(selfSigned(t, expires))},
 	)
-	s, run := newFake(t, "docker", map[string]audit.Result{
+	s, run := newFake(t, "docker", map[string]runner.Result{
 		"docker inspect --type container web": ok([]byte(dockerInspect)),
 		"docker cp web:/etc/nginx -":          ok(etc),
 	})
@@ -313,7 +313,7 @@ func TestContainerList(t *testing.T) {
 }
 
 func TestContainerListPodman(t *testing.T) {
-	s, _ := newFake(t, "podman", map[string]audit.Result{
+	s, _ := newFake(t, "podman", map[string]runner.Result{
 		"podman inspect --type container web": ok([]byte(podmanInspect)),
 		"podman cp web:/etc/nginx -":          ok(tarOf(t, entry{name: "nginx/conf.d/a.conf", body: "server {}"})),
 	})
@@ -326,7 +326,7 @@ func TestContainerListPodman(t *testing.T) {
 func TestContainerListManaged(t *testing.T) {
 	inspect := `[{"Name": "/npm", "State": {"Running": true}, "Config": {"Image": "jc21/nginx-proxy-manager:latest"}, "Mounts": []}]`
 	data := tarOf(t, entry{name: "nginx/proxy_host/1.conf", body: "server { server_name a.test; }"})
-	s, run := newFake(t, "docker", map[string]audit.Result{
+	s, run := newFake(t, "docker", map[string]runner.Result{
 		"docker inspect --type container npm": ok([]byte(inspect)),
 		"docker cp npm:/etc/nginx -":          ok(tarOf(t, entry{name: "nginx/nginx.conf", body: "events {}"})),
 		"docker cp npm:/data/nginx -":         ok(data),
@@ -349,14 +349,14 @@ func TestContainerListErrors(t *testing.T) {
 		t.Errorf("bad name = %v", err)
 	}
 
-	s, _ := newFake(t, "docker", map[string]audit.Result{
+	s, _ := newFake(t, "docker", map[string]runner.Result{
 		"docker inspect --type container web": failed("Error: No such container: web"),
 	})
 	if _, err := s.ContainerList(ctx, "s1", "web"); codeOf(err) != apperr.NotFound {
 		t.Errorf("gone = %v", err)
 	}
 
-	s, _ = newFake(t, "docker", map[string]audit.Result{
+	s, _ = newFake(t, "docker", map[string]runner.Result{
 		"docker inspect --type container web": ok([]byte(dockerInspect)),
 		"docker cp web:/etc/nginx -":          failed("Error response from daemon: Could not find the file /etc/nginx in container web"),
 	})
@@ -364,7 +364,7 @@ func TestContainerListErrors(t *testing.T) {
 		t.Errorf("no /etc/nginx = %v", err)
 	}
 
-	s, _ = newFake(t, "docker", map[string]audit.Result{
+	s, _ = newFake(t, "docker", map[string]runner.Result{
 		"docker inspect --type container web": failed("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"),
 	})
 	if _, err := s.ContainerList(ctx, "s1", "web"); codeOf(err) != apperr.DockerDown {
@@ -376,12 +376,12 @@ func TestContainerListErrors(t *testing.T) {
 // Docker app; sudo's own answer reaches the UI.
 func TestContainerListThroughSudo(t *testing.T) {
 	ctx := context.Background()
-	out := map[string]audit.Result{
+	out := map[string]runner.Result{
 		"docker inspect --type container web": failed(denied),
 		"docker cp web:/etc/nginx -":          failed(denied),
 	}
 	s, _ := newFake(t, "docker", out)
-	root := &fakeRoot{out: map[string]audit.Result{
+	root := &fakeRoot{out: map[string]runner.Result{
 		"docker inspect --type container web": ok([]byte(dockerInspect)),
 		"docker cp web:/etc/nginx -":          ok(tarOf(t, entry{name: "nginx/conf.d/a.conf", body: "server {}"})),
 	}}
@@ -404,7 +404,7 @@ func TestContainerListThroughSudo(t *testing.T) {
 
 func TestContainerFile(t *testing.T) {
 	ctx := context.Background()
-	s, _ := newFake(t, "docker", map[string]audit.Result{
+	s, _ := newFake(t, "docker", map[string]runner.Result{
 		"docker cp web:/etc/nginx/nginx.conf -": ok(tarOf(t, entry{name: "nginx.conf", body: "events {}\n"})),
 		"docker cp web:/etc/nginx/gone.conf -":  failed("Error response from daemon: Could not find the file /etc/nginx/gone.conf in container web"),
 	})
@@ -429,7 +429,7 @@ const testPassed = "nginx: the configuration file /etc/nginx/nginx.conf syntax i
 
 func TestContainerTest(t *testing.T) {
 	ctx := context.Background()
-	out := map[string]audit.Result{
+	out := map[string]runner.Result{
 		"docker inspect --type container web": ok([]byte(dockerInspect)),
 		"docker exec web nginx -t":            {Exit: 1, Stderr: []byte(testFailed)},
 	}
@@ -446,12 +446,12 @@ func TestContainerTest(t *testing.T) {
 		t.Errorf("issue = %+v", is)
 	}
 
-	out["docker exec web nginx -t"] = audit.Result{Stderr: []byte(testPassed)}
+	out["docker exec web nginx -t"] = runner.Result{Stderr: []byte(testPassed)}
 	if r, err = s.ContainerTest(ctx, "s1", "web"); err != nil || !r.OK || len(r.Issues) != 0 {
 		t.Errorf("passed = %+v, %v", r, err)
 	}
 
-	out["docker exec web nginx -t"] = audit.Result{Exit: 127, Stderr: []byte(`OCI runtime exec failed: exec failed: unable to start container process: exec: "nginx": executable file not found in $PATH: unknown`)}
+	out["docker exec web nginx -t"] = runner.Result{Exit: 127, Stderr: []byte(`OCI runtime exec failed: exec failed: unable to start container process: exec: "nginx": executable file not found in $PATH: unknown`)}
 	if _, err = s.ContainerTest(ctx, "s1", "web"); codeOf(err) != apperr.CmdMissing {
 		t.Errorf("no nginx = %v", err)
 	}
@@ -467,7 +467,7 @@ func TestContainerTest(t *testing.T) {
 func TestContainerReload(t *testing.T) {
 	ctx := context.Background()
 	line := "docker exec web nginx -t && docker exec web nginx -s reload"
-	out := map[string]audit.Result{
+	out := map[string]runner.Result{
 		"docker inspect --type container web": ok([]byte(dockerInspect)),
 		line:                                  {Stderr: []byte(testPassed)},
 	}
@@ -488,14 +488,14 @@ func TestContainerReload(t *testing.T) {
 		t.Errorf("sudo = %s", r.Sudo)
 	}
 
-	out[line] = audit.Result{Exit: 1, Stderr: []byte(testFailed)}
+	out[line] = runner.Result{Exit: 1, Stderr: []byte(testFailed)}
 	r, err = s.ContainerReload(ctx, "s1", "web", line)
 	if err != nil || r.Reloaded || r.Test.OK || r.Test.Issues[0].HostPath != "/srv/web/conf.d/app.conf" {
 		t.Errorf("test failed = %+v, %v", r, err)
 	}
 
 	// The test passed, the signal did not.
-	out[line] = audit.Result{Exit: 1, Stderr: []byte(testPassed + "nginx: [error] open() \"/run/nginx.pid\" failed (2: No such file or directory)\n")}
+	out[line] = runner.Result{Exit: 1, Stderr: []byte(testPassed + "nginx: [error] open() \"/run/nginx.pid\" failed (2: No such file or directory)\n")}
 	if r, err = s.ContainerReload(ctx, "s1", "web", line); codeOf(err) != apperr.CmdFailed || r.Reloaded || !r.Test.OK {
 		t.Errorf("signal failed = %+v, %v", r, err)
 	}

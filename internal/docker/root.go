@@ -6,13 +6,13 @@ import (
 	"strings"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
 // Root runs a command as root for a user who is not (sudo.Keeper).
 type Root interface {
-	Run(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error)
+	Run(ctx context.Context, serverID, app, line string, stdin []byte) (runner.Result, error)
 }
 
 // UseRoot lets a user outside the docker group run docker through r
@@ -24,7 +24,7 @@ func (s *Service) UseRoot(r Root) { s.root = r }
 // user. When there is no way to root, the refusal is returned as it is,
 // so checkExit gives CMD_NEEDS_ROOT and the UI offers a terminal; sudo's
 // own errors, such as SUDO_PASSWORD_REQUIRED, reach the UI to ask.
-func (s *Service) exec(ctx context.Context, serverID string, cmd shellx.Command) (audit.Result, error) {
+func (s *Service) exec(ctx context.Context, serverID string, cmd shellx.Command) (runner.Result, error) {
 	res, err := s.run.Run(ctx, serverID, app, cmd)
 	if err != nil || s.root == nil || !SocketDenied(res) {
 		return res, err
@@ -37,7 +37,7 @@ func (s *Service) exec(ctx context.Context, serverID string, cmd shellx.Command)
 }
 
 // SocketDenied tells a user outside the docker group: the socket is root's.
-func SocketDenied(res audit.Result) bool {
+func SocketDenied(res runner.Result) bool {
 	msg := string(res.Stderr)
 	return res.Exit != 0 && strings.Contains(msg, "permission denied") && strings.Contains(msg, "docker")
 }

@@ -15,7 +15,7 @@ import (
 	"sync"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 // app is the name commands are recorded under in the audit log.
@@ -46,11 +46,6 @@ func family(m string) string {
 	return m
 }
 
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-}
-
 // Emitter pushes events to the frontend.
 type Emitter interface {
 	Emit(name string, payload any)
@@ -58,7 +53,7 @@ type Emitter interface {
 
 // Service reads packages on each server.
 type Service struct {
-	run  Runner
+	run  runner.LineRunner
 	emit Emitter
 
 	// mu guards notified: the security fix count last notified per
@@ -68,7 +63,7 @@ type Service struct {
 }
 
 // New creates the service.
-func New(run Runner, emit Emitter) *Service {
+func New(run runner.LineRunner, emit Emitter) *Service {
 	return &Service{run: run, emit: emit, notified: map[string]int{}}
 }
 

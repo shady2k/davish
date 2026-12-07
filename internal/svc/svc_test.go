@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -150,15 +150,15 @@ func TestPlanAction(t *testing.T) {
 func TestCheckExit(t *testing.T) {
 	tests := []struct {
 		name string
-		res  audit.Result
+		res  runner.Result
 		want apperr.Code
 	}{
-		{"ok", audit.Result{}, ""},
-		{"polkit", audit.Result{Exit: 1, Stderr: []byte("Failed to stop nginx.service: Interactive authentication required.\n")}, apperr.CmdNeedsRoot},
-		{"old dbus", audit.Result{Exit: 1, Stderr: []byte("Failed to restart x.service: Access denied\n")}, apperr.CmdNeedsRoot},
-		{"no unit", audit.Result{Exit: 5, Stderr: []byte("Failed to start x.service: Unit x.service not found.\n")}, apperr.NotFound},
-		{"no systemd", audit.Result{Exit: 127, Stderr: []byte("sh: systemctl: not found\n")}, apperr.CmdMissing},
-		{"start failed", audit.Result{Exit: 1, Stderr: []byte("Job for x.service failed because the control process exited with error code.\n")}, apperr.CmdFailed},
+		{"ok", runner.Result{}, ""},
+		{"polkit", runner.Result{Exit: 1, Stderr: []byte("Failed to stop nginx.service: Interactive authentication required.\n")}, apperr.CmdNeedsRoot},
+		{"old dbus", runner.Result{Exit: 1, Stderr: []byte("Failed to restart x.service: Access denied\n")}, apperr.CmdNeedsRoot},
+		{"no unit", runner.Result{Exit: 5, Stderr: []byte("Failed to start x.service: Unit x.service not found.\n")}, apperr.NotFound},
+		{"no systemd", runner.Result{Exit: 127, Stderr: []byte("sh: systemctl: not found\n")}, apperr.CmdMissing},
+		{"start failed", runner.Result{Exit: 1, Stderr: []byte("Job for x.service failed because the control process exited with error code.\n")}, apperr.CmdFailed},
 	}
 	for _, tt := range tests {
 		err := checkExit(tt.res)
@@ -287,36 +287,36 @@ func TestPlanRemove(t *testing.T) {
 }
 
 type script struct {
-	results map[string]audit.Result
+	results map[string]runner.Result
 	lines   []string
 }
 
-func (f *script) Run(ctx context.Context, id, app string, cmd shellx.Command) (audit.Result, error) {
+func (f *script) Run(ctx context.Context, id, app string, cmd shellx.Command) (runner.Result, error) {
 	return f.RunLine(ctx, id, app, cmd.String())
 }
 
-func (f *script) RunLine(_ context.Context, _, _, line string) (audit.Result, error) {
+func (f *script) RunLine(_ context.Context, _, _, line string) (runner.Result, error) {
 	f.lines = append(f.lines, line)
 	return f.results[line], nil
 }
 
-type rootFunc func(line string) (audit.Result, error)
+type rootFunc func(line string) (runner.Result, error)
 
-func (r rootFunc) Run(_ context.Context, _, _, line string, _ []byte) (audit.Result, error) {
+func (r rootFunc) Run(_ context.Context, _, _, line string, _ []byte) (runner.Result, error) {
 	return r(line)
 }
 
 func TestActFallsBackToRoot(t *testing.T) {
-	refused := audit.Result{Exit: 1, Stderr: []byte("Failed to stop nginx.service: Interactive authentication required.")}
-	f := &script{results: map[string]audit.Result{"systemctl stop nginx.service": refused}}
+	refused := runner.Result{Exit: 1, Stderr: []byte("Failed to stop nginx.service: Interactive authentication required.")}
+	f := &script{results: map[string]runner.Result{"systemctl stop nginx.service": refused}}
 	s := New(f)
 	if err := s.Act(context.Background(), "srv", "nginx.service", ActionStop); codeOf(err) != apperr.CmdNeedsRoot {
 		t.Fatalf("without a root runner: %v", err)
 	}
 	var asRoot []string
-	s.UseRoot(rootFunc(func(line string) (audit.Result, error) {
+	s.UseRoot(rootFunc(func(line string) (runner.Result, error) {
 		asRoot = append(asRoot, line)
-		return audit.Result{}, nil
+		return runner.Result{}, nil
 	}))
 	if err := s.Act(context.Background(), "srv", "nginx.service", ActionStop); err != nil {
 		t.Fatal(err)
@@ -332,19 +332,19 @@ func TestActFallsBackToRoot(t *testing.T) {
 }
 
 func TestJournalOffersSudo(t *testing.T) {
-	f := &script{results: map[string]audit.Result{
+	f := &script{results: map[string]runner.Result{
 		journalCommand("nginx.service").String(): {Exit: 1, Stderr: []byte("No journal files were opened due to insufficient permissions.")},
 	}}
 	s := New(f)
-	s.UseRoot(rootFunc(func(string) (audit.Result, error) {
-		return audit.Result{}, apperr.New(apperr.SudoPasswordRequired, "sudo asks for a password")
+	s.UseRoot(rootFunc(func(string) (runner.Result, error) {
+		return runner.Result{}, apperr.New(apperr.SudoPasswordRequired, "sudo asks for a password")
 	}))
 	j, err := s.Journal(context.Background(), "srv", "nginx.service")
 	if err != nil || !j.Restricted || !j.AskSudo {
 		t.Fatalf("journal = %+v, %v", j, err)
 	}
-	s.UseRoot(rootFunc(func(string) (audit.Result, error) {
-		return audit.Result{Stdout: []byte("2026-11-10T10:00:00+0700 host nginx[1]: started\n")}, nil
+	s.UseRoot(rootFunc(func(string) (runner.Result, error) {
+		return runner.Result{Stdout: []byte("2026-11-10T10:00:00+0700 host nginx[1]: started\n")}, nil
 	}))
 	j, err = s.Journal(context.Background(), "srv", "nginx.service")
 	if err != nil || j.Restricted || len(j.Lines) != 1 {

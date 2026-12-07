@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -111,7 +111,7 @@ func PlanPassword(root bool) PasswordPlan {
 // safe, as root. keyLogin is whether Davish itself logs in with a key,
 // and control whether it goes through a control socket.
 func (s *Service) ReadPasswordStatus(ctx context.Context, serverID string, keyLogin, control bool) (PasswordStatus, error) {
-	var res audit.Result
+	var res runner.Result
 	var err error
 	if s.root != nil {
 		res, err = s.root.Run(ctx, serverID, app, statusLine, nil)
@@ -200,9 +200,9 @@ func matchSetsPassword(lines []string) bool {
 
 // runPlan runs one of p's commands the way Apply does: through the
 // session's sudo when it is the sudo form, as given otherwise.
-func (s *Service) runPlan(ctx context.Context, serverID string, asRoot, withSudo Plan, command string) (audit.Result, error) {
+func (s *Service) runPlan(ctx context.Context, serverID string, asRoot, withSudo Plan, command string) (runner.Result, error) {
 	if command != asRoot.Command && command != withSudo.Command {
-		return audit.Result{}, apperr.New(apperr.FSStale, "the command changed since it was confirmed")
+		return runner.Result{}, apperr.New(apperr.FSStale, "the command changed since it was confirmed")
 	}
 	if command == withSudo.Command && s.root != nil {
 		return s.root.Run(ctx, serverID, app, asRoot.Command, nil)
@@ -277,7 +277,7 @@ func (s *Service) EnablePassword(ctx context.Context, serverID, command string) 
 }
 
 // passwordFailure turns what a failed script printed into an error.
-func passwordFailure(res audit.Result) error {
+func passwordFailure(res runner.Result) error {
 	out := strings.TrimSpace(string(res.Stderr) + "\n" + string(res.Stdout))
 	switch {
 	case strings.Contains(out, "password is required") || strings.Contains(out, "need to be root") ||

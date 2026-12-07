@@ -6,17 +6,17 @@ import (
 	"testing"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/sudo"
 )
 
 type inputRunner struct {
-	res   audit.Result
+	res   runner.Result
 	lines []string
 	ins   [][]byte
 }
 
-func (r *inputRunner) RunInput(_ context.Context, _, _, line string, in []byte) (audit.Result, error) {
+func (r *inputRunner) RunInput(_ context.Context, _, _, line string, in []byte) (runner.Result, error) {
 	r.lines = append(r.lines, line)
 	r.ins = append(r.ins, append([]byte(nil), in...))
 	return r.res, nil
@@ -24,13 +24,13 @@ func (r *inputRunner) RunInput(_ context.Context, _, _, line string, in []byte) 
 
 type fakeRoot struct {
 	state string
-	res   audit.Result
+	res   runner.Result
 	err   error
 	lines []string
 	ins   [][]byte
 }
 
-func (f *fakeRoot) Run(_ context.Context, _, _, line string, in []byte) (audit.Result, error) {
+func (f *fakeRoot) Run(_ context.Context, _, _, line string, in []byte) (runner.Result, error) {
 	f.lines = append(f.lines, line)
 	f.ins = append(f.ins, append([]byte(nil), in...))
 	return f.res, f.err
@@ -44,8 +44,8 @@ func (f *fakeRoot) State(context.Context, string) (string, error) { return f.sta
 
 func TestExecReachesTheClientAsRoot(t *testing.T) {
 	ctx := context.Background()
-	run := &inputRunner{res: audit.Result{Exit: 1, Stderr: []byte("ERROR 1698 (28000): Access denied for user 'u'@'localhost'")}}
-	root := &fakeRoot{res: audit.Result{Stdout: []byte("shop\t1024\n")}}
+	run := &inputRunner{res: runner.Result{Exit: 1, Stderr: []byte("ERROR 1698 (28000): Access denied for user 'u'@'localhost'")}}
+	root := &fakeRoot{res: runner.Result{Stdout: []byte("shop\t1024\n")}}
 	s := New(run)
 	s.UseRoot(root)
 	es, err := s.List(ctx, "srv")
@@ -71,7 +71,7 @@ func TestExecReachesTheClientAsRoot(t *testing.T) {
 
 func TestListOffersThePromptOnlyToSudoers(t *testing.T) {
 	for state, ask := range map[string]bool{sudo.Password: true, sudo.Unlikely: false} {
-		run := &inputRunner{res: audit.Result{Exit: 1, Stderr: []byte("Access denied")}}
+		run := &inputRunner{res: runner.Result{Exit: 1, Stderr: []byte("Access denied")}}
 		s := New(run)
 		s.UseRoot(&fakeRoot{state: state, err: apperr.New(apperr.SudoPasswordRequired, "x")})
 		es, err := s.List(context.Background(), "srv")
@@ -96,7 +96,7 @@ func TestRootRestoreLine(t *testing.T) {
 }
 
 func TestDumpAsRootWritesAsTheUser(t *testing.T) {
-	run := &inputRunner{res: audit.Result{Stdout: []byte("/home/u/db-backups/shop-x.sql.gz\n")}}
+	run := &inputRunner{res: runner.Result{Stdout: []byte("/home/u/db-backups/shop-x.sql.gz\n")}}
 	s := New(run)
 	s.UseRoot(&fakeRoot{})
 	s.access["srv/"+MySQL] = viaRoot

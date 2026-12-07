@@ -10,17 +10,11 @@ import (
 	"unicode/utf8"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
 	"davish/internal/docker"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 	"davish/internal/svc"
 )
-
-// Runner runs a shellx-built command line on a server and records it in
-// the audit log.
-type Runner interface {
-	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-}
 
 // SearchLimit is how many of the latest matching lines a search returns.
 const SearchLimit = 500
@@ -70,7 +64,7 @@ type Around struct {
 
 // Searcher searches a source's history with one-shot commands.
 type Searcher struct {
-	run Runner
+	run runner.LineRunner
 
 	mu sync.Mutex
 	// searches holds the cancel of each running search by its token.
@@ -78,7 +72,7 @@ type Searcher struct {
 }
 
 // NewSearcher creates a Searcher.
-func NewSearcher(run Runner) *Searcher {
+func NewSearcher(run runner.LineRunner) *Searcher {
 	return &Searcher{run: run, searches: map[string]context.CancelFunc{}}
 }
 

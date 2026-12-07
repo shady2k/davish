@@ -17,7 +17,7 @@ import (
 	"sync"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 	"davish/internal/store"
 	"davish/internal/sudo"
@@ -32,14 +32,9 @@ const (
 	Postgres = "postgres"
 )
 
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	RunInput(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error)
-}
-
 // Service talks to the database servers of each server.
 type Service struct {
-	run  Runner
+	run  runner.InputRunner
 	root Root
 	mu   sync.Mutex
 	// access is the prefix that worked last, per server and engine.
@@ -66,7 +61,7 @@ func (s *Service) UseLogins(l Logins) {
 }
 
 // New creates the service.
-func New(run Runner) *Service {
+func New(run runner.InputRunner) *Service {
 	return &Service{run: run, access: map[string][]string{}, mongo: map[string]string{}}
 }
 
@@ -124,7 +119,7 @@ func line(prefix []string, kind string) string {
 }
 
 // exec runs sql with kind's client, trying each way in until one gets in.
-func (s *Service) exec(ctx context.Context, serverID, kind, sql string) (audit.Result, error) {
+func (s *Service) exec(ctx context.Context, serverID, kind, sql string) (runner.Result, error) {
 	key := serverID + "/" + kind
 	s.mu.Lock()
 	known := s.access[key]
@@ -133,10 +128,10 @@ func (s *Service) exec(ctx context.Context, serverID, kind, sql string) (audit.R
 	if known != nil {
 		tries = [][]string{known}
 	}
-	var last audit.Result
+	var last runner.Result
 	missing := true
 	for _, p := range tries {
-		var res audit.Result
+		var res runner.Result
 		var err error
 		if isRoot(p) {
 			// The SQL goes in on stdin after sudo's password line, if any.
@@ -184,7 +179,7 @@ func denied(out string) bool {
 	return false
 }
 
-func sqlError(res audit.Result) error {
+func sqlError(res runner.Result) error {
 	msg := strings.TrimSpace(string(res.Stderr))
 	if i := strings.IndexByte(msg, '\n'); i > 0 {
 		msg = msg[:i]

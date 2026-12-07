@@ -7,14 +7,14 @@ import (
 	"time"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 // fakeRunner answers by the first word of the command; "hang" waits for
 // the deadline like a stuck shell would.
 type fakeRunner map[string]string
 
-func (f fakeRunner) RunLine(ctx context.Context, _, _, line string) (audit.Result, error) {
+func (f fakeRunner) RunLine(ctx context.Context, _, _, line string) (runner.Result, error) {
 	for prefix, answer := range f {
 		if !strings.Contains(line, prefix) {
 			continue
@@ -22,13 +22,13 @@ func (f fakeRunner) RunLine(ctx context.Context, _, _, line string) (audit.Resul
 		switch answer {
 		case "hang":
 			<-ctx.Done()
-			return audit.Result{}, apperr.Wrap(apperr.CmdTimeout, "timeout", ctx.Err())
+			return runner.Result{}, apperr.Wrap(apperr.CmdTimeout, "timeout", ctx.Err())
 		case "down":
-			return audit.Result{}, apperr.New(apperr.ConnNotConnected, "not connected")
+			return runner.Result{}, apperr.New(apperr.ConnNotConnected, "not connected")
 		}
-		return audit.Result{Stdout: []byte(answer)}, nil
+		return runner.Result{Stdout: []byte(answer)}, nil
 	}
-	return audit.Result{Stdout: []byte("0\n")}, nil
+	return runner.Result{Stdout: []byte("0\n")}, nil
 }
 
 func TestVerdicts(t *testing.T) {

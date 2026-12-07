@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/store"
 )
 
@@ -39,7 +39,7 @@ func TestCheckMongoURI(t *testing.T) {
 // The connection string goes on stdin, never on the command line that the
 // audit log records.
 func TestMongoURIStaysOffTheCommandLine(t *testing.T) {
-	f := &fakeRun{reply: func(string) audit.Result { return audit.Result{} }}
+	f := &fakeRun{reply: func(string) runner.Result { return runner.Result{} }}
 	s := New(f)
 	s.SetMongoURI("srv", "mongodb://admin:hunter2@127.0.0.1:27017/admin")
 	if err := s.TryMongo(context.Background(), "srv", "mongodb://admin:hunter2@127.0.0.1:27017/admin"); err != nil {
@@ -76,12 +76,12 @@ func TestMongoErrors(t *testing.T) {
 }
 
 func TestListMongo(t *testing.T) {
-	reply := audit.Result{Exit: 1, Stderr: []byte("MongoServerError: Command listDatabases requires authentication")}
-	f := &fakeRun{reply: func(line string) audit.Result {
+	reply := runner.Result{Exit: 1, Stderr: []byte("MongoServerError: Command listDatabases requires authentication")}
+	f := &fakeRun{reply: func(line string) runner.Result {
 		if line == mongoLine {
 			return reply
 		}
-		return audit.Result{Exit: 127}
+		return runner.Result{Exit: 127}
 	}}
 	s := New(f)
 	es, err := s.List(context.Background(), "srv")
@@ -93,7 +93,7 @@ func TestListMongo(t *testing.T) {
 		t.Fatalf("needs a login: %+v", m)
 	}
 
-	reply = audit.Result{Stdout: []byte("admin\t102400\t2\nshop\t40960\t1\nblog\t0\t0\nlocal\t77824\t1\n")}
+	reply = runner.Result{Stdout: []byte("admin\t102400\t2\nshop\t40960\t1\nblog\t0\t0\nlocal\t77824\t1\n")}
 	s.SetMongoURI("srv", "mongodb://admin:pw@127.0.0.1/admin")
 	es, _ = s.List(context.Background(), "srv")
 	m = es[len(es)-1]
@@ -143,11 +143,11 @@ func (f *fakeLogins) Delete(id string, kind store.SecretKind) error {
 
 func TestMongoLoginKeptOnlyOnceItWorks(t *testing.T) {
 	ok := false
-	f := &fakeRun{reply: func(string) audit.Result {
+	f := &fakeRun{reply: func(string) runner.Result {
 		if ok {
-			return audit.Result{}
+			return runner.Result{}
 		}
-		return audit.Result{Exit: 1, Stderr: []byte("MongoServerError: Authentication failed.")}
+		return runner.Result{Exit: 1, Stderr: []byte("MongoServerError: Authentication failed.")}
 	}}
 	l := &fakeLogins{m: map[string]string{}}
 	s := New(f)

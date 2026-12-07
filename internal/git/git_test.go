@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 func TestFindLineQuotesFolders(t *testing.T) {
@@ -59,12 +59,12 @@ func TestCheckExtra(t *testing.T) {
 // stdoutRunner answers every command with out.
 type stdoutRunner struct{ out string }
 
-func (r stdoutRunner) RunLine(context.Context, string, string, string) (audit.Result, error) {
-	return audit.Result{Stdout: []byte(r.out)}, nil
+func (r stdoutRunner) RunLine(context.Context, string, string, string) (runner.Result, error) {
+	return runner.Result{Stdout: []byte(r.out)}, nil
 }
 
-func (r stdoutRunner) RunInput(context.Context, string, string, string, []byte) (audit.Result, error) {
-	return audit.Result{Stdout: []byte(r.out)}, nil
+func (r stdoutRunner) RunInput(context.Context, string, string, string, []byte) (runner.Result, error) {
+	return runner.Result{Stdout: []byte(r.out)}, nil
 }
 
 func TestFindWithoutGit(t *testing.T) {
@@ -211,7 +211,7 @@ func TestGitError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		var ae *apperr.Error
-		err := gitError(audit.Result{Stderr: []byte(tt.stderr), Exit: tt.exit})
+		err := gitError(runner.Result{Stderr: []byte(tt.stderr), Exit: tt.exit})
 		if !errors.As(err, &ae) || ae.Code != tt.want {
 			t.Errorf("%q: got %v, want %s", tt.stderr, err, tt.want)
 		}

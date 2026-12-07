@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -84,7 +84,7 @@ func (s *Service) Toggle(ctx context.Context, serverID, name string, enable bool
 	return err
 }
 
-func toggleExit(res audit.Result) error {
+func toggleExit(res runner.Result) error {
 	if res.Exit == 0 {
 		return nil
 	}
@@ -152,7 +152,7 @@ func (s *Service) Reload(ctx context.Context, serverID string) (ReloadResult, er
 	return r, nil
 }
 
-func readReload(res audit.Result) (ReloadResult, error) {
+func readReload(res runner.Result) (ReloadResult, error) {
 	out := string(res.Stderr)
 	r := ReloadResult{Sudo: reloadSudo}
 	if res.Exit == 0 {

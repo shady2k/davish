@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -104,7 +104,7 @@ func (s *Service) shell(ctx context.Context, serverID, command string) error {
 }
 
 // exitError maps a failed file command to an error code from its stderr.
-func exitError(res audit.Result) error {
+func exitError(res runner.Result) error {
 	if res.Exit == 0 {
 		return nil
 	}

@@ -15,26 +15,21 @@ import (
 	"strings"
 	"time"
 
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 // app is the name commands are recorded under in the audit log.
 const app = "security"
 
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-}
-
 // Service reads login security.
 type Service struct {
-	run  Runner
+	run  runner.LineRunner
 	root Root
 	keys KeyChecker
 }
 
 // New creates the service.
-func New(run Runner) *Service {
+func New(run runner.LineRunner) *Service {
 	return &Service{run: run}
 }
 

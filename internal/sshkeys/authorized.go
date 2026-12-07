@@ -20,7 +20,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -33,20 +33,15 @@ type Conns interface {
 	LoginKeys(ctx context.Context, serverID string) ([]string, error)
 }
 
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-}
-
 // Service manages keys on each server.
 type Service struct {
 	conns Conns
-	run   Runner
+	run   runner.LineRunner
 	now   func() time.Time
 }
 
 // New creates the service.
-func New(conns Conns, run Runner) *Service {
+func New(conns Conns, run runner.LineRunner) *Service {
 	return &Service{conns: conns, run: run, now: time.Now}
 }
 

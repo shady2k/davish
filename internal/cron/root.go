@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 	"davish/internal/sudo"
 )
@@ -20,7 +20,7 @@ const rootHome = "/root"
 
 // Root runs a command as root for a user who is not (sudo.Keeper).
 type Root interface {
-	Run(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error)
+	Run(ctx context.Context, serverID, app, line string, stdin []byte) (runner.Result, error)
 	State(ctx context.Context, serverID string) (string, error)
 }
 
@@ -45,9 +45,9 @@ const (
 // asRoot runs line as root, with stdin. The access tells how it went;
 // err is only for a failure that is neither "no sudo" nor "password
 // needed", such as a dropped connection or a wrong password.
-func (s *Service) asRoot(ctx context.Context, serverID, line string, stdin []byte) (audit.Result, rootAccess, error) {
+func (s *Service) asRoot(ctx context.Context, serverID, line string, stdin []byte) (runner.Result, rootAccess, error) {
 	if s.root == nil {
-		return audit.Result{}, noRoot, nil
+		return runner.Result{}, noRoot, nil
 	}
 	res, err := s.root.Run(ctx, serverID, app, line, stdin)
 	switch codeOf(err) {

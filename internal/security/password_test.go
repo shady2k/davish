@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 func statusOut(eff, include, ours, cfg string) []byte {
@@ -109,14 +109,14 @@ func (f *fakeKeys) CheckKeyLogin(context.Context, string) error {
 
 // stepRun answers each command in turn and remembers them.
 type stepRun struct {
-	res   []audit.Result
+	res   []runner.Result
 	lines []string
 }
 
-func (f *stepRun) RunLine(_ context.Context, _, _, line string) (audit.Result, error) {
+func (f *stepRun) RunLine(_ context.Context, _, _, line string) (runner.Result, error) {
 	f.lines = append(f.lines, line)
 	if len(f.lines) > len(f.res) {
-		return audit.Result{}, nil
+		return runner.Result{}, nil
 	}
 	return f.res[len(f.lines)-1], nil
 }
@@ -178,7 +178,7 @@ func TestDisablePasswordReportsWhatTheScriptUndid(t *testing.T) {
 		"DAVISH_NO_INCLUDE": "sshd_config.d",
 		"DAVISH_RELOAD":     "reloaded",
 	} {
-		run := &stepRun{res: []audit.Result{{Exit: 4, Stdout: []byte(marker + "\n")}}}
+		run := &stepRun{res: []runner.Result{{Exit: 4, Stdout: []byte(marker + "\n")}}}
 		keys := &fakeKeys{}
 		err := newDisable(run, keys).DisablePassword(context.Background(), "s", PlanPassword(true).Disable.Command)
 		if !isCode(err, apperr.CmdFailed) || !strings.Contains(err.Error(), want) {

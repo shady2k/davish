@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 func read(t *testing.T, name string) []byte {
@@ -163,7 +163,7 @@ func TestCheckExit(t *testing.T) {
 		{"Error response from daemon: something else\n", 1, apperr.CmdFailed},
 	}
 	for _, tt := range tests {
-		err := checkExit(audit.Result{Exit: tt.exit, Stderr: []byte(tt.stderr)})
+		err := checkExit(runner.Result{Exit: tt.exit, Stderr: []byte(tt.stderr)})
 		var ae *apperr.Error
 		got := apperr.Code("")
 		if errors.As(err, &ae) {

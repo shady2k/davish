@@ -17,16 +17,11 @@ import (
 	"github.com/pkg/sftp"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 // app is the name commands are recorded under in the audit log.
 const app = "diag"
-
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-}
 
 // SFTPSource hands out a server's SFTP client.
 type SFTPSource interface {
@@ -61,12 +56,12 @@ type Report struct {
 
 // Service runs the checks.
 type Service struct {
-	run  Runner
+	run  runner.LineRunner
 	sftp SFTPSource
 }
 
 // New creates the service.
-func New(run Runner, sftp SFTPSource) *Service {
+func New(run runner.LineRunner, sftp SFTPSource) *Service {
 	return &Service{run: run, sftp: sftp}
 }
 
@@ -83,7 +78,7 @@ func (s *Service) Diagnose(ctx context.Context, serverID string) Report {
 func (s *Service) diagnose(ctx context.Context, serverID string) Report {
 	var r Report
 	var firstErr error
-	step := func(id string, limit time.Duration, line string) (audit.Result, bool) {
+	step := func(id string, limit time.Duration, line string) (runner.Result, bool) {
 		c, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
 		start := time.Now()

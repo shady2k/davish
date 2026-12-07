@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 func TestMongoToolURI(t *testing.T) {
@@ -26,8 +26,8 @@ func TestMongoToolURI(t *testing.T) {
 // The tools read the connection string from a file made from stdin, so
 // neither the line nor the audit log holds a password.
 func TestMongoDumpKeepsTheLoginOffTheLine(t *testing.T) {
-	f := &fakeRun{reply: func(string) audit.Result {
-		return audit.Result{Stdout: []byte("/home/u/db-backups/shop-x.archive.gz\n")}
+	f := &fakeRun{reply: func(string) runner.Result {
+		return runner.Result{Stdout: []byte("/home/u/db-backups/shop-x.archive.gz\n")}
 	}}
 	s := New(f)
 	s.SetMongoURI("srv", "mongodb://admin:hunter2@127.0.0.1:27017/admin") //nolint:gosec // a made-up login
@@ -45,7 +45,7 @@ func TestMongoDumpKeepsTheLoginOffTheLine(t *testing.T) {
 }
 
 func TestMongoRestoreCommand(t *testing.T) {
-	s := New(&fakeRun{reply: func(string) audit.Result { return audit.Result{} }})
+	s := New(&fakeRun{reply: func(string) runner.Result { return runner.Result{} }})
 	for _, f := range []string{"/a.sql.gz", "rel.archive.gz", "/a/../b.archive.gz"} {
 		if _, err := s.RestoreCommand(context.Background(), "srv", Mongo, "shop", f); err == nil {
 			t.Errorf("%q accepted", f)

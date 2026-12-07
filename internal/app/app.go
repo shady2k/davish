@@ -36,6 +36,7 @@ import (
 	"davish/internal/ollama"
 	"davish/internal/packages"
 	"davish/internal/ports"
+	"davish/internal/runner"
 	"davish/internal/security"
 	"davish/internal/shortcut"
 	"davish/internal/sshkeys"
@@ -102,6 +103,12 @@ type App struct {
 
 // New wires the services with their config under os.UserConfigDir()/davish.
 func New(version string) (*App, error) {
+	return NewWithRunner(version, nil)
+}
+
+// NewWithRunner uses source for one-shot commands. A nil source uses the
+// desktop's audited SSH runner. Interactive sessions and SFTP are unchanged.
+func NewWithRunner(version string, source runner.Runner) (*App, error) {
 	dir, err := store.DefaultDir()
 	if err != nil {
 		return nil, err
@@ -130,49 +137,52 @@ func New(version string) (*App, error) {
 	a.terms = term.New(a.conns, emitter{a}, log)
 	a.sysmon = sysmon.New(a.conns, emitter{a}, log, sysmon.Options{Local: localmon.New()})
 	a.audit = audit.New(emitter{a})
-	runner := audit.NewRunner(a.conns, a.audit)
-	runner.LogTo(log)
-	a.files = fs.New(a.conns, runner, log)
+	if source == nil {
+		defaultRunner := audit.NewRunner(a.conns, a.audit)
+		defaultRunner.LogTo(log)
+		source = defaultRunner
+	}
+	a.files = fs.New(a.conns, source, log)
 	a.media = media.New(a.conns, a.lock, log)
 	// The emitter passes it every event, so it forgets a password when the
 	// session ends.
-	a.sudo = sudo.New(runner)
+	a.sudo = sudo.New(source)
 	a.files.UseRoot(a.sudo)
-	a.services = svc.New(runner)
+	a.services = svc.New(source)
 	a.services.UseRoot(a.sudo)
-	a.docker = docker.New(runner)
+	a.docker = docker.New(source)
 	a.docker.UseConns(a.conns)
 	a.docker.UseRoot(a.sudo)
-	a.cron = cron.New(runner, a.conns)
+	a.cron = cron.New(source, a.conns)
 	a.cron.UseRoot(a.sudo)
-	a.nginx = nginx.New(runner, a.conns, emitter{a})
+	a.nginx = nginx.New(source, a.conns, emitter{a})
 	a.nginx.UseRoot(a.sudo)
 	a.nginx.UseEngine(a.docker)
-	a.keys = sshkeys.New(a.conns, runner)
-	a.packages = packages.New(runner, emitter{a})
+	a.keys = sshkeys.New(a.conns, source)
+	a.packages = packages.New(source, emitter{a})
 	a.fleet = fleet.New(a.terms, a.audit, emitter{a}, log)
-	a.git = git.New(runner)
+	a.git = git.New(source)
 	a.shortcuts = shortcut.New(a.files, a.audit)
-	a.databases = database.New(runner)
+	a.databases = database.New(source)
 	a.databases.UseRoot(a.sudo)
 	a.databases.UseLogins(a.secrets)
-	a.ollama = ollama.New(a.conns, runner, a.audit, emitter{a}, ollama.Options{})
+	a.ollama = ollama.New(a.conns, source, a.audit, emitter{a}, ollama.Options{})
 	a.ollama.UseRoot(a.sudo)
 	// The app replaced by the last update is no longer needed.
 	update.Cleanup(goruntime.GOOS, os.Executable)
 	a.updates = update.New(version, emitter{a}, log, update.Options{})
-	a.ports = ports.NewLister(runner)
-	a.disk = disk.New(runner, a.files)
+	a.ports = ports.NewLister(source)
+	a.disk = disk.New(source, a.files)
 	a.disk.UseRoot(a.sudo)
-	a.security = security.New(runner)
+	a.security = security.New(source)
 	a.security.UseRoot(a.sudo)
 	a.security.UseKeys(a.conns)
-	a.diag = diag.New(runner, a.conns)
+	a.diag = diag.New(source, a.conns)
 	a.tunnels = ports.NewTunnels(a.conns, emitter{a}, log)
 	a.browser = ports.NewBrowser(a.conns, log)
 	a.logs = logs.New(a.conns, a.audit, emitter{a}, log)
 	a.logs.UseRoot(a.sudo)
-	a.logSearch = logs.NewSearcher(runner)
+	a.logSearch = logs.NewSearcher(source)
 	if a.transfers, err = transfer.New(a.conns, emitter{a}, log, transfer.Options{}); err != nil {
 		return nil, err
 	}

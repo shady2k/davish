@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -156,7 +156,7 @@ func (s *Service) Apply(ctx context.Context, serverID, action, ip, command strin
 			}
 		}
 	}
-	var res audit.Result
+	var res runner.Result
 	if command == withSudo.Command && s.root != nil {
 		// Through sudo.Keeper: without a password when sudo allows, else
 		// with the session's (SUDO_PASSWORD_REQUIRED asks for it). The

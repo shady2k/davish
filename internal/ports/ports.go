@@ -15,25 +15,20 @@ import (
 	"time"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
 // app is the name commands are recorded under in the audit log.
 const app = "ports"
 
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-}
-
 // Lister reads listening ports and probes them from the server.
 type Lister struct {
-	run Runner
+	run runner.LineRunner
 }
 
 // NewLister creates the lister.
-func NewLister(run Runner) *Lister {
+func NewLister(run runner.LineRunner) *Lister {
 	return &Lister{run: run}
 }
 

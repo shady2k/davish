@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 // TestLogsPatternSparesDataVolumes runs the real find expression on a temp
@@ -91,7 +91,7 @@ func TestParsePreview(t *testing.T) {
 }
 
 func TestPreviewRunsReadOnlyAsRootWhenItNeedsNoPrompt(t *testing.T) {
-	run, root := &lineRunner{}, &fakeRoot{res: audit.Result{Stdout: []byte("5\t/var/log/x.1\n")}}
+	run, root := &lineRunner{}, &fakeRoot{res: runner.Result{Stdout: []byte("5\t/var/log/x.1\n")}}
 	s := New(run, nil)
 	s.UseRoot(root)
 	p, err := s.Preview(context.Background(), "srv", "logs")
@@ -99,7 +99,7 @@ func TestPreviewRunsReadOnlyAsRootWhenItNeedsNoPrompt(t *testing.T) {
 		t.Fatalf("preview = %+v, %v, ran as user %q", p, err, run.ran)
 	}
 	// Asking for a password falls back to what the user can read.
-	run2 := &lineRunner{res: audit.Result{Stdout: []byte("5\t/var/log/y.1\n")}}
+	run2 := &lineRunner{res: runner.Result{Stdout: []byte("5\t/var/log/y.1\n")}}
 	s2 := New(run2, nil)
 	s2.UseRoot(&fakeRoot{err: apperr.New(apperr.SudoPasswordRequired, "x")})
 	p, err = s2.Preview(context.Background(), "srv", "logs")

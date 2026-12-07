@@ -18,6 +18,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -29,14 +30,9 @@ type ClientSource interface {
 	Client(serverID string) (*ssh.Client, error)
 }
 
-// Runner runs a command line on a server and records it in the Command log.
-type Runner interface {
-	RunInput(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error)
-}
-
 // Root runs a command line as root for a user who is not (sudo.Keeper).
 type Root interface {
-	Run(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error)
+	Run(ctx context.Context, serverID, app, line string, stdin []byte) (runner.Result, error)
 }
 
 // Emitter pushes events to the frontend.
@@ -67,7 +63,7 @@ type Options struct {
 // Service talks to Ollama instances on servers.
 type Service struct {
 	conns ClientSource
-	run   Runner
+	run   runner.InputRunner
 	root  Root
 	log   *audit.Log
 	emit  Emitter
@@ -83,7 +79,7 @@ type Service struct {
 }
 
 // New creates a Service. log receives the pulls and deletes it makes.
-func New(conns ClientSource, run Runner, log *audit.Log, emit Emitter, opt Options) *Service {
+func New(conns ClientSource, run runner.InputRunner, log *audit.Log, emit Emitter, opt Options) *Service {
 	if opt.ReadTimeout == 0 {
 		opt.ReadTimeout = 10 * time.Second
 	}

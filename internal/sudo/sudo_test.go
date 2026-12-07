@@ -13,6 +13,7 @@ import (
 	"davish/internal/conn"
 	"davish/internal/events"
 	"davish/internal/lock"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -27,34 +28,34 @@ type fakeSudo struct {
 	inputs [][]byte
 }
 
-func (f *fakeSudo) RunInput(_ context.Context, _, _, line string, stdin []byte) (audit.Result, error) {
+func (f *fakeSudo) RunInput(_ context.Context, _, _, line string, stdin []byte) (runner.Result, error) {
 	f.lines = append(f.lines, line)
 	f.inputs = append(f.inputs, append([]byte(nil), stdin...))
 	if line == "id -u; id -Gn" {
-		return audit.Result{Stdout: []byte(f.uid + "\n" + f.groups + "\n")}, nil
+		return runner.Result{Stdout: []byte(f.uid + "\n" + f.groups + "\n")}, nil
 	}
 	line, ok := strings.CutPrefix(line, "LC_ALL=C ")
 	if !ok {
-		return audit.Result{Stdout: []byte("ran as root: " + line)}, nil
+		return runner.Result{Stdout: []byte("ran as root: " + line)}, nil
 	}
 	switch f.policy {
 	case "missing":
-		return audit.Result{Exit: 127, Stderr: []byte("sh: 1: sudo: not found")}, nil
+		return runner.Result{Exit: 127, Stderr: []byte("sh: 1: sudo: not found")}, nil
 	case "none":
-		return audit.Result{Exit: 1, Stderr: []byte("Sorry, user u may not run sudo on host.")}, nil
+		return runner.Result{Exit: 1, Stderr: []byte("Sorry, user u may not run sudo on host.")}, nil
 	case "tty":
-		return audit.Result{Exit: 1, Stderr: []byte("sudo: sorry, you must have a tty to run sudo")}, nil
+		return runner.Result{Exit: 1, Stderr: []byte("sudo: sorry, you must have a tty to run sudo")}, nil
 	case "nopassword":
-		return audit.Result{Stdout: stdin}, nil
+		return runner.Result{Stdout: stdin}, nil
 	}
 	if strings.HasPrefix(line, "sudo -n ") {
-		return audit.Result{Exit: 1, Stderr: []byte("sudo: a password is required")}, nil
+		return runner.Result{Exit: 1, Stderr: []byte("sudo: a password is required")}, nil
 	}
 	got, rest, _ := bytes.Cut(stdin, []byte("\n"))
 	if string(got) != secret {
-		return audit.Result{Exit: 1, Stderr: []byte("sudo: 1 incorrect password attempt")}, nil
+		return runner.Result{Exit: 1, Stderr: []byte("sudo: 1 incorrect password attempt")}, nil
 	}
-	return audit.Result{Stdout: append([]byte(nil), rest...)}, nil
+	return runner.Result{Stdout: append([]byte(nil), rest...)}, nil
 }
 
 func code(err error) apperr.Code {

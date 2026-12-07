@@ -14,21 +14,16 @@ import (
 	"time"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
 // app is the name commands are recorded under in the audit log.
 const app = "disk"
 
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-}
-
 // Service measures folders and cleans up.
 type Service struct {
-	run   Runner
+	run   runner.LineRunner
 	files Remover
 	root  Root
 
@@ -39,7 +34,7 @@ type Service struct {
 }
 
 // New creates the service; files deletes what the user picks.
-func New(run Runner, files Remover) *Service {
+func New(run runner.LineRunner, files Remover) *Service {
 	return &Service{run: run, files: files, scans: map[string]context.CancelFunc{}}
 }
 

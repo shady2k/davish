@@ -16,18 +16,12 @@ import (
 	"github.com/pkg/sftp"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 // Conns hands out a server's shared SFTP client.
 type Conns interface {
 	SFTP(serverID string) (*sftp.Client, error)
-}
-
-// Runner runs a shellx-built command line on a server and records it in
-// the audit log.
-type Runner interface {
-	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
 }
 
 // MaxRead is the largest file Read returns; bigger files go through a
@@ -71,7 +65,7 @@ type File struct {
 // few that need a shell (delete, archive, access check) through run.
 type Service struct {
 	conns Conns
-	run   Runner
+	run   runner.LineRunner
 	root  Root
 	log   *slog.Logger
 
@@ -82,7 +76,7 @@ type Service struct {
 }
 
 // New creates the service.
-func New(conns Conns, run Runner, log *slog.Logger) *Service {
+func New(conns Conns, run runner.LineRunner, log *slog.Logger) *Service {
 	return &Service{conns: conns, run: run, log: log}
 }
 

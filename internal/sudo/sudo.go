@@ -18,13 +18,9 @@ import (
 	"davish/internal/conn"
 	"davish/internal/events"
 	"davish/internal/lock"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
-
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	RunInput(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error)
-}
 
 // How a server's user reaches root.
 const (
@@ -47,7 +43,7 @@ const (
 
 // Keeper holds each server's sudo password for the session.
 type Keeper struct {
-	run Runner
+	run runner.InputRunner
 	mu  sync.Mutex
 	pw  map[string][]byte
 	// who caches each server's user: root, and in an admin group.
@@ -70,7 +66,7 @@ type user struct {
 }
 
 // New creates a keeper that runs through run.
-func New(run Runner) *Keeper {
+func New(run runner.InputRunner) *Keeper {
 	return &Keeper{
 		run: run, pw: map[string][]byte{}, who: map[string]user{},
 		idle: DefaultForgetAfter, timers: map[string]*time.Timer{}, gen: map[string]uint64{},
@@ -250,7 +246,7 @@ func needsPassword(stderr []byte) bool {
 	return bytes.Contains(stderr, []byte("sudo: a password is required"))
 }
 
-func noSudo(res audit.Result) bool {
+func noSudo(res runner.Result) bool {
 	e := string(res.Stderr)
 	return (res.Exit == 127 && strings.Contains(e, "sudo")) ||
 		strings.Contains(e, "is not in the sudoers file") ||
@@ -268,16 +264,16 @@ func wrongPassword(stderr []byte) bool {
 // Run runs line as root on the server: as it is when the user is root,
 // else through sudo, without a password when sudo allows, else with the
 // session's password. A non-zero exit of line itself is in Result, as
-// audit.Runner does.
+// audit.runner.InputRunner does.
 //
 // Errors: SUDO_PASSWORD_REQUIRED when sudo asks and Davish has no password
 // yet (the UI asks, then calls Run again); SUDO_PASSWORD_WRONG when the
 // password no longer works (it is forgotten); CMD_NEEDS_ROOT when the user
 // cannot use sudo at all (the UI offers a terminal).
-func (k *Keeper) Run(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error) {
+func (k *Keeper) Run(ctx context.Context, serverID, app, line string, stdin []byte) (runner.Result, error) {
 	u, err := k.whoami(ctx, serverID, app)
 	if err != nil {
-		return audit.Result{}, err
+		return runner.Result{}, err
 	}
 	if u.root {
 		return k.run.RunInput(ctx, serverID, app, line, stdin)

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/sudo"
 )
 
@@ -15,14 +15,14 @@ type lineRunner struct {
 	ran []string
 }
 
-func (r *lineRunner) RunLine(_ context.Context, _, _, line string) (audit.Result, error) {
+func (r *lineRunner) RunLine(_ context.Context, _, _, line string) (runner.Result, error) {
 	if line == clientLine {
 		// Where the connection comes from: not an action, and not an address
 		// the tests block.
-		return audit.Result{Stdout: []byte("192.0.2.1")}, nil
+		return runner.Result{Stdout: []byte("192.0.2.1")}, nil
 	}
 	r.ran = append(r.ran, line)
-	return audit.Result{Stdout: []byte(r.out)}, nil
+	return runner.Result{Stdout: []byte(r.out)}, nil
 }
 
 type fakeRoot struct {
@@ -32,9 +32,9 @@ type fakeRoot struct {
 	ran   []string
 }
 
-func (f *fakeRoot) Run(_ context.Context, _, _, line string, _ []byte) (audit.Result, error) {
+func (f *fakeRoot) Run(_ context.Context, _, _, line string, _ []byte) (runner.Result, error) {
 	f.ran = append(f.ran, line)
-	return audit.Result{Stdout: []byte(f.out)}, f.err
+	return runner.Result{Stdout: []byte(f.out)}, f.err
 }
 
 func (f *fakeRoot) State(context.Context, string) (string, error) { return f.state, nil }

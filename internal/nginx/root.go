@@ -5,12 +5,12 @@ import (
 	"errors"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 // Root runs a command as root for a user who is not (sudo.Keeper).
 type Root interface {
-	Run(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error)
+	Run(ctx context.Context, serverID, app, line string, stdin []byte) (runner.Result, error)
 }
 
 // UseRoot lets what the server refuses for lack of root run again as root
@@ -21,9 +21,9 @@ func (s *Service) UseRoot(r Root) { s.root = r }
 // when there is no way to root, so the caller keeps its own answer and the
 // UI offers a terminal; err is sudo's, such as SUDO_PASSWORD_REQUIRED for
 // the UI to ask.
-func (s *Service) asRoot(ctx context.Context, serverID, line string) (res audit.Result, ok bool, err error) {
+func (s *Service) asRoot(ctx context.Context, serverID, line string) (res runner.Result, ok bool, err error) {
 	if s.root == nil {
-		return audit.Result{}, false, nil
+		return runner.Result{}, false, nil
 	}
 	res, err = s.root.Run(ctx, serverID, app, line, nil)
 	if codeOf(err) == apperr.CmdNeedsRoot {

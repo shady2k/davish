@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 // previewLimit is how many files a preview lists, the largest first.
@@ -69,7 +69,7 @@ func (s *Service) Preview(ctx context.Context, serverID, id string) (Preview, er
 	if !ok {
 		return Preview{}, apperr.New(apperr.InvalidInput, "this cleanup cannot be listed")
 	}
-	var res audit.Result
+	var res runner.Result
 	asRoot := false
 	if slices.Contains(rootCleanups, id) {
 		r, ok, _, err := s.measureAsRoot(ctx, serverID, line)

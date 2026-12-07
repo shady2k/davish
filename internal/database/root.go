@@ -4,13 +4,13 @@ import (
 	"context"
 	"slices"
 
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
 // Root runs commands as root for a user who is not (sudo.Keeper).
 type Root interface {
-	Run(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error)
+	Run(ctx context.Context, serverID, app, line string, stdin []byte) (runner.Result, error)
 	Prepare(ctx context.Context, serverID, app, line string) (string, []byte, error)
 	State(ctx context.Context, serverID string) (string, error)
 }

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 func TestSQLiteBackupName(t *testing.T) {
@@ -49,23 +49,23 @@ func TestSQLiteRestoreLine(t *testing.T) {
 }
 
 func TestInspectSQLiteFallsBackToSudo(t *testing.T) {
-	f := &fakeRun{reply: func(line string) audit.Result {
+	f := &fakeRun{reply: func(line string) runner.Result {
 		if !strings.HasPrefix(line, "sudo -n ") {
-			return audit.Result{Exit: 1, Stderr: []byte(`Error: unable to open database "/v/db.sqlite": unable to open database file`)}
+			return runner.Result{Exit: 1, Stderr: []byte(`Error: unable to open database "/v/db.sqlite": unable to open database file`)}
 		}
 		if strings.Contains(line, "sqlite3") {
-			return audit.Result{Stdout: []byte("wal\n3\n4096\nitems\nodd\"name\n")}
+			return runner.Result{Stdout: []byte("wal\n3\n4096\nitems\nodd\"name\n")}
 		}
-		return audit.Result{}
+		return runner.Result{}
 	}}
 	s := New(f)
-	f.reply = func(prev func(string) audit.Result) func(string) audit.Result {
+	f.reply = func(prev func(string) runner.Result) func(string) runner.Result {
 		n := 0
-		return func(line string) audit.Result {
+		return func(line string) runner.Result {
 			if strings.HasPrefix(line, "sudo -n ") {
 				n++
 				if n == 2 {
-					return audit.Result{Stdout: []byte("items\t12\nodd\"name\t0\n")}
+					return runner.Result{Stdout: []byte("items\t12\nodd\"name\t0\n")}
 				}
 			}
 			return prev(line)
@@ -89,11 +89,11 @@ func TestInspectSQLiteErrors(t *testing.T) {
 		"Error: file is not a database": apperr.InvalidInput,
 		"sudo: a password is required":  apperr.CmdNeedsRoot,
 	} {
-		f := &fakeRun{reply: func(line string) audit.Result {
+		f := &fakeRun{reply: func(line string) runner.Result {
 			if strings.HasPrefix(line, "sudo") {
-				return audit.Result{Exit: 1, Stderr: []byte(stderr)}
+				return runner.Result{Exit: 1, Stderr: []byte(stderr)}
 			}
-			return audit.Result{Exit: 1, Stderr: []byte(stderr + "\nunable to open database file")}
+			return runner.Result{Exit: 1, Stderr: []byte(stderr + "\nunable to open database file")}
 		}}
 		if _, err := New(f).InspectSQLite(context.Background(), "srv", "/a.db"); codeOf(err) != want {
 			t.Errorf("%q: %v, want %s", stderr, err, want)
@@ -148,13 +148,13 @@ func TestRowsSQLiteRejects(t *testing.T) {
 // Davish builds is checked against a real SQLite.
 type localSQLite struct{ file string }
 
-func (l localSQLite) RunInput(ctx context.Context, _, _, _ string, stdin []byte) (audit.Result, error) {
+func (l localSQLite) RunInput(ctx context.Context, _, _, _ string, stdin []byte) (runner.Result, error) {
 	cmd := exec.CommandContext(ctx, "sqlite3", "-readonly", "-batch", "-noheader", "-separator", "\t", l.file) //nolint:gosec // a temp file of this test
 	cmd.Stdin = bytes.NewReader(stdin)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err := cmd.Run()
-	res := audit.Result{Stdout: out.Bytes(), Stderr: errb.Bytes()}
+	res := runner.Result{Stdout: out.Bytes(), Stderr: errb.Bytes()}
 	if err != nil {
 		res.Exit = 1
 	}

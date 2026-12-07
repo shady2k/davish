@@ -12,8 +12,8 @@ import (
 	"github.com/pkg/sftp"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
 	"davish/internal/docker"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -180,7 +180,7 @@ func containerSites(etc, data *tree, c container) []Site {
 // docker socket refuses the user, as the Docker app does (ADR 0018).
 // Without a way to root the refusal stays in the result; sudo's own
 // errors, such as SUDO_PASSWORD_REQUIRED, reach the UI to ask.
-func (s *Service) docker(ctx context.Context, serverID, line string) (audit.Result, error) {
+func (s *Service) docker(ctx context.Context, serverID, line string) (runner.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, containerTimeout)
 	defer cancel()
 	res, err := s.run.RunLine(ctx, serverID, app, line)
@@ -199,7 +199,7 @@ func (s *Service) docker(ctx context.Context, serverID, line string) (audit.Resu
 
 // dockerFailed maps a failure of docker itself rather than of the command
 // run in the container; nil when docker did its part.
-func dockerFailed(res audit.Result) error {
+func dockerFailed(res runner.Result) error {
 	if res.Exit == 0 {
 		return nil
 	}
@@ -218,7 +218,7 @@ func dockerFailed(res audit.Result) error {
 }
 
 // dockerError is the error of a failed docker command.
-func dockerError(res audit.Result) error {
+func dockerError(res runner.Result) error {
 	if res.Exit == 127 {
 		return apperr.New(apperr.CmdMissing, "docker is not installed on the server")
 	}
@@ -229,7 +229,7 @@ func dockerError(res audit.Result) error {
 }
 
 // execFailed maps a docker exec that did not get to run nginx.
-func execFailed(res audit.Result) error {
+func execFailed(res runner.Result) error {
 	if (res.Exit == 126 || res.Exit == 127) && strings.Contains(string(res.Stderr), "executable file not found") {
 		return apperr.New(apperr.CmdMissing, "nginx is not in the container")
 	}

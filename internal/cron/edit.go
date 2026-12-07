@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -79,7 +79,7 @@ func (s *Service) Apply(ctx context.Context, serverID string, c Change, confirme
 	if p.Version != confirmed.Version || p.Command != confirmed.Command {
 		return apperr.New(apperr.FSStale, "the crontab changed since the change was confirmed")
 	}
-	var res audit.Result
+	var res runner.Result
 	if c.Source == SourceRoot {
 		var access rootAccess
 		res, access, err = s.asRoot(ctx, serverID, p.Command, []byte(text))

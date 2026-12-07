@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -236,7 +236,7 @@ func (s *Service) Clean(ctx context.Context, serverID, id, command string) error
 	// A prune of years of images can outlast the default deadline.
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	var res audit.Result
+	var res runner.Result
 	var err error
 	if s.root != nil && slices.Contains(rootCleanups, id) {
 		// The same fixed command, as root through sudo: SUDO_PASSWORD_REQUIRED

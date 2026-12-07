@@ -12,6 +12,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 func fixture(t *testing.T, name string) []byte {
@@ -130,12 +131,12 @@ const socketDeniedMsg = "permission denied while trying to connect to the Docker
 type fakeRun struct {
 	mu       sync.Mutex
 	host     string
-	docker   audit.Result
+	docker   runner.Result
 	asked    []string
 	dockerIn bool
 }
 
-func (f *fakeRun) RunInput(_ context.Context, _, _, line string, _ []byte) (audit.Result, error) {
+func (f *fakeRun) RunInput(_ context.Context, _, _, line string, _ []byte) (runner.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, line)
@@ -143,15 +144,15 @@ func (f *fakeRun) RunInput(_ context.Context, _, _, line string, _ []byte) (audi
 		f.dockerIn = true
 		return f.docker, nil
 	}
-	return audit.Result{Stdout: []byte(f.host)}, nil
+	return runner.Result{Stdout: []byte(f.host)}, nil
 }
 
 type fakeRoot struct {
-	res audit.Result
+	res runner.Result
 	err error
 }
 
-func (f fakeRoot) Run(context.Context, string, string, string, []byte) (audit.Result, error) {
+func (f fakeRoot) Run(context.Context, string, string, string, []byte) (runner.Result, error) {
 	return f.res, f.err
 }
 
@@ -173,7 +174,7 @@ func TestFindDedupesAndProbes(t *testing.T) {
 	hostnet := strings.Replace(string(fixture(t, "inspect-hostnet.json")), "0.0.0.0:11435", "0.0.0.0:11434", 1)
 	run := &fakeRun{
 		host:   "#ps\n812\t0\t\n#systemd\n#docker\nyes\n",
-		docker: audit.Result{Stdout: []byte(hostnet)},
+		docker: runner.Result{Stdout: []byte(hostnet)},
 	}
 	s := newFindService(t, run, versionDialer(t))
 	found, err := s.Find(context.Background(), "srv1")
@@ -191,7 +192,7 @@ func TestFindDedupesAndProbes(t *testing.T) {
 func TestFindContainersBeforeHost(t *testing.T) {
 	run := &fakeRun{
 		host:   "#ps\n812\t0\t\n#systemd\n#docker\nyes\n",
-		docker: audit.Result{Stdout: fixture(t, "inspect-published.json")},
+		docker: runner.Result{Stdout: fixture(t, "inspect-published.json")},
 	}
 	s := newFindService(t, run, versionDialer(t))
 	found, err := s.Find(context.Background(), "srv1")
@@ -206,7 +207,7 @@ func TestFindContainersBeforeHost(t *testing.T) {
 func TestFindDockerNeedsPassword(t *testing.T) {
 	run := &fakeRun{
 		host:   "#ps\n812\t0\t\n#systemd\n#docker\nyes\n",
-		docker: audit.Result{Exit: 1, Stderr: []byte(socketDeniedMsg)},
+		docker: runner.Result{Exit: 1, Stderr: []byte(socketDeniedMsg)},
 	}
 	s := newFindService(t, run, versionDialer(t))
 	s.UseRoot(fakeRoot{err: apperr.New(apperr.SudoPasswordRequired, "sudo asks for a password")})
@@ -222,10 +223,10 @@ func TestFindDockerNeedsPassword(t *testing.T) {
 func TestFindDockerThroughSudo(t *testing.T) {
 	run := &fakeRun{
 		host:   "#ps\n#systemd\n#docker\nyes\n",
-		docker: audit.Result{Exit: 1, Stderr: []byte(socketDeniedMsg)},
+		docker: runner.Result{Exit: 1, Stderr: []byte(socketDeniedMsg)},
 	}
 	s := newFindService(t, run, versionDialer(t))
-	s.UseRoot(fakeRoot{res: audit.Result{Stdout: fixture(t, "inspect-published.json")}})
+	s.UseRoot(fakeRoot{res: runner.Result{Stdout: fixture(t, "inspect-published.json")}})
 	found, err := s.Find(context.Background(), "srv1")
 	if err != nil {
 		t.Fatal(err)
@@ -238,7 +239,7 @@ func TestFindDockerThroughSudo(t *testing.T) {
 func TestFindDockerDenied(t *testing.T) {
 	run := &fakeRun{
 		host:   "#ps\n#systemd\n#docker\nyes\n",
-		docker: audit.Result{Exit: 1, Stderr: []byte(socketDeniedMsg)},
+		docker: runner.Result{Exit: 1, Stderr: []byte(socketDeniedMsg)},
 	}
 	s := newFindService(t, run, versionDialer(t))
 	s.UseRoot(fakeRoot{err: apperr.New(apperr.CmdNeedsRoot, "this user cannot use sudo")})
@@ -287,20 +288,20 @@ func TestFindNotConnected(t *testing.T) {
 
 type errRun struct{ err error }
 
-func (e errRun) RunInput(context.Context, string, string, string, []byte) (audit.Result, error) {
-	return audit.Result{}, e.err
+func (e errRun) RunInput(context.Context, string, string, string, []byte) (runner.Result, error) {
+	return runner.Result{}, e.err
 }
 
 // blockRun answers the host script and blocks the docker one until its
 // context ends, as a hung dockerd does.
 type blockRun struct{ host string }
 
-func (b blockRun) RunInput(ctx context.Context, _, _, line string, _ []byte) (audit.Result, error) {
+func (b blockRun) RunInput(ctx context.Context, _, _, line string, _ []byte) (runner.Result, error) {
 	if line == dockerLine {
 		<-ctx.Done()
-		return audit.Result{}, apperr.New(apperr.CmdTimeout, "timed out")
+		return runner.Result{}, apperr.New(apperr.CmdTimeout, "timed out")
 	}
-	return audit.Result{Stdout: []byte(b.host)}, nil
+	return runner.Result{Stdout: []byte(b.host)}, nil
 }
 
 func TestFindDockerFailsKeepsHost(t *testing.T) {
@@ -337,9 +338,9 @@ type errOnDocker struct {
 	err  error
 }
 
-func (e errOnDocker) RunInput(_ context.Context, _, _, line string, _ []byte) (audit.Result, error) {
+func (e errOnDocker) RunInput(_ context.Context, _, _, line string, _ []byte) (runner.Result, error) {
 	if line == dockerLine {
-		return audit.Result{}, e.err
+		return runner.Result{}, e.err
 	}
-	return audit.Result{Stdout: []byte(e.host)}, nil
+	return runner.Result{Stdout: []byte(e.host)}, nil
 }

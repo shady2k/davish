@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -142,7 +142,7 @@ func (s *Service) Remove(ctx context.Context, serverID, sitePath string, withCer
 	return err
 }
 
-func removeExit(res audit.Result) error {
+func removeExit(res runner.Result) error {
 	if res.Exit == 0 {
 		return nil
 	}

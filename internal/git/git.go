@@ -12,26 +12,25 @@ import (
 	"strings"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
 // app is the name commands are recorded under in the audit log.
 const app = "git"
 
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-	RunInput(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error)
+type renderedRunner interface {
+	runner.LineRunner
+	runner.InputRunner
 }
 
 // Service reads repositories on each server.
 type Service struct {
-	run Runner
+	run renderedRunner
 }
 
 // New creates the service.
-func New(run Runner) *Service {
+func New(run renderedRunner) *Service {
 	return &Service{run: run}
 }
 

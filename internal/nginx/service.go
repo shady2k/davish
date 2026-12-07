@@ -9,8 +9,7 @@ import (
 	"github.com/pkg/sftp"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
-	"davish/internal/shellx"
+	"davish/internal/runner"
 )
 
 // app is the name commands are recorded under in the audit log.
@@ -22,12 +21,6 @@ const (
 	DirEnabled   = "/etc/nginx/sites-enabled"
 	DirConfD     = "/etc/nginx/conf.d"
 )
-
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	Run(ctx context.Context, serverID, app string, cmd shellx.Command) (audit.Result, error)
-	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-}
 
 // Conns hands out a server's shared SFTP client, to read the config.
 type Conns interface {
@@ -72,7 +65,7 @@ type Site struct {
 
 // Service manages nginx on each server.
 type Service struct {
-	run    Runner
+	run    runner.ShellRunner
 	conns  Conns
 	certs  *certWatch
 	root   Root
@@ -80,7 +73,7 @@ type Service struct {
 }
 
 // New creates the service.
-func New(run Runner, conns Conns, emit Emitter) *Service {
+func New(run runner.ShellRunner, conns Conns, emit Emitter) *Service {
 	return &Service{run: run, conns: conns, certs: newCertWatch(emit)}
 }
 

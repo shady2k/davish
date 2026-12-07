@@ -12,19 +12,13 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"davish/internal/apperr"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
 // ClientSource hands out a server's live SSH client.
 type ClientSource interface {
 	Client(serverID string) (*ssh.Client, error)
-}
-
-// Result is what a finished command printed and how it exited.
-type Result struct {
-	Stdout []byte
-	Stderr []byte
-	Exit   int
 }
 
 // Runner runs one-shot commands on servers and records each one in the
@@ -35,6 +29,8 @@ type Runner struct {
 	// slog, when set, gets every command too, for the support log file.
 	slog *slog.Logger
 }
+
+var _ runner.Runner = (*Runner)(nil)
 
 // LogTo also writes every command, its exit and duration to l. Only the
 // command line is written: never its input or output.
@@ -48,23 +44,23 @@ func NewRunner(conns ClientSource, log *Log) *Runner {
 // Run executes cmd on serverID for app. A non-zero exit is not an error:
 // it is in Result.Exit for the caller to interpret. The error is set only
 // when the command could not run or finish.
-func (r *Runner) Run(ctx context.Context, serverID, app string, cmd shellx.Command) (Result, error) {
+func (r *Runner) Run(ctx context.Context, serverID, app string, cmd shellx.Command) (runner.Result, error) {
 	return r.RunLine(ctx, serverID, app, cmd.String())
 }
 
 // RunLine is Run for a command line already rendered by shellx, such as
 // shellx.InDir or a few commands joined with &&. It must never contain
 // text that did not go through shellx.
-func (r *Runner) RunLine(ctx context.Context, serverID, app, line string) (Result, error) {
+func (r *Runner) RunLine(ctx context.Context, serverID, app, line string) (runner.Result, error) {
 	return r.RunInput(ctx, serverID, app, line, nil)
 }
 
 // RunInput is RunLine with stdin, such as a new crontab for "crontab -".
 // Only the command line is recorded, never the input.
-func (r *Runner) RunInput(ctx context.Context, serverID, app, line string, stdin []byte) (Result, error) {
+func (r *Runner) RunInput(ctx context.Context, serverID, app, line string, stdin []byte) (runner.Result, error) {
 	client, err := r.conns.Client(serverID)
 	if err != nil {
-		return Result{}, err
+		return runner.Result{}, err
 	}
 	start := time.Now()
 	// The log keeps the line as written, without what RemoteLine adds.
@@ -145,14 +141,14 @@ const DefaultTimeout = 3 * time.Minute
 // session can hang as long as the command does (a stuck command, or a
 // shell startup file that never returns), so the session is closed in the
 // background and the caller gets CMD_TIMEOUT at once.
-func run(ctx context.Context, client *ssh.Client, line string, stdin []byte) (Result, error) {
+func run(ctx context.Context, client *ssh.Client, line string, stdin []byte) (runner.Result, error) {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, DefaultTimeout)
 		defer cancel()
 	}
 	type outcome struct {
-		res Result
+		res runner.Result
 		err error
 	}
 	done := make(chan outcome, 1)
@@ -184,7 +180,7 @@ func run(ctx context.Context, client *ssh.Client, line string, stdin []byte) (Re
 		s.Stdout = &stdout
 		s.Stderr = &stderr
 		err = s.Run(line)
-		res := Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
+		res := runner.Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
 		var exit *ssh.ExitError
 		switch {
 		case err == nil:
@@ -208,8 +204,8 @@ func run(ctx context.Context, client *ssh.Client, line string, stdin []byte) (Re
 		}
 		mu.Unlock()
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return Result{}, apperr.Wrap(apperr.CmdTimeout, "the server did not finish the command in time", ctx.Err())
+			return runner.Result{}, apperr.Wrap(apperr.CmdTimeout, "the server did not finish the command in time", ctx.Err())
 		}
-		return Result{}, ctx.Err()
+		return runner.Result{}, ctx.Err()
 	}
 }

@@ -6,27 +6,27 @@ import (
 	"testing"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 // lineRunner answers every line with res, recording what ran.
 type lineRunner struct {
-	res audit.Result
+	res runner.Result
 	ran []string
 }
 
-func (r *lineRunner) RunLine(_ context.Context, _, _, line string) (audit.Result, error) {
+func (r *lineRunner) RunLine(_ context.Context, _, _, line string) (runner.Result, error) {
 	r.ran = append(r.ran, line)
 	return r.res, nil
 }
 
 type fakeRoot struct {
-	res audit.Result
+	res runner.Result
 	err error
 	ran []string
 }
 
-func (f *fakeRoot) Run(_ context.Context, _, _, line string, _ []byte) (audit.Result, error) {
+func (f *fakeRoot) Run(_ context.Context, _, _, line string, _ []byte) (runner.Result, error) {
 	f.ran = append(f.ran, line)
 	return f.res, f.err
 }
@@ -64,11 +64,11 @@ func TestCleanPassesSudoErrorsOn(t *testing.T) {
 // checkRunner refuses the truncate and answers the check with check.
 type checkRunner struct{ check string }
 
-func (r checkRunner) RunLine(_ context.Context, _, _, line string) (audit.Result, error) {
+func (r checkRunner) RunLine(_ context.Context, _, _, line string) (runner.Result, error) {
 	if strings.HasPrefix(line, "id -u; readlink") {
-		return audit.Result{Stdout: []byte(r.check)}, nil
+		return runner.Result{Stdout: []byte(r.check)}, nil
 	}
-	return audit.Result{Exit: 1, Stderr: []byte("truncate: cannot open for writing: Permission denied")}, nil
+	return runner.Result{Exit: 1, Stderr: []byte("truncate: cannot open for writing: Permission denied")}, nil
 }
 
 func TestTruncateAsRootAfterRefusal(t *testing.T) {
@@ -112,7 +112,7 @@ func TestTruncateAsRootAfterRefusal(t *testing.T) {
 }
 
 func TestMeasureFallsBackWhenLocked(t *testing.T) {
-	run := &lineRunner{res: audit.Result{Stdout: []byte("as:user\n")}}
+	run := &lineRunner{res: runner.Result{Stdout: []byte("as:user\n")}}
 	s := New(run, nil)
 	s.UseRoot(&fakeRoot{err: apperr.New(apperr.SudoPasswordRequired, "x")})
 	o, err := s.Overview(context.Background(), "srv", "/", "")

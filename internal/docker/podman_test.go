@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 // The podman-* fixtures are the real output of Podman 4.9.3 on Ubuntu
@@ -267,7 +267,7 @@ func TestSpecFromPodmanInspect(t *testing.T) {
 // has, and the one the user picked when it has both.
 func TestBin(t *testing.T) {
 	ctx := context.Background()
-	s := New(&plainRunner{res: audit.Result{Stdout: []byte("Docker version 27.3.1\n#\npodman\n")}})
+	s := New(&plainRunner{res: runner.Result{Stdout: []byte("Docker version 27.3.1\n#\npodman\n")}})
 	if got := s.Bin(ctx, "s1"); got != "docker" {
 		t.Errorf("both = %s", got)
 	}
@@ -277,7 +277,7 @@ func TestBin(t *testing.T) {
 	if got := s.Bin(ctx, "s1"); got != "podman" {
 		t.Errorf("chosen = %s", got)
 	}
-	only := New(&plainRunner{res: audit.Result{Stdout: []byte("#\npodman\n")}})
+	only := New(&plainRunner{res: runner.Result{Stdout: []byte("#\npodman\n")}})
 	if got := only.Bin(ctx, "s1"); got != "podman" {
 		t.Errorf("podman only = %s", got)
 	}

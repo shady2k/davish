@@ -15,7 +15,7 @@ import (
 	"github.com/pkg/sftp"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 	"davish/internal/shellx"
 )
 
@@ -25,10 +25,9 @@ const app = "cron"
 // SourceUser is the user's own crontab, the one Davish can edit.
 const SourceUser = "user"
 
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	Run(ctx context.Context, serverID, app string, cmd shellx.Command) (audit.Result, error)
-	RunInput(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error)
+type commandRunner interface {
+	runner.CommandRunner
+	runner.InputRunner
 }
 
 // Conns hands out a server's shared SFTP client, to read system crontabs.
@@ -82,14 +81,14 @@ type Table struct {
 
 // Service reads and edits crontabs on each server.
 type Service struct {
-	run   Runner
+	run   commandRunner
 	conns Conns
 	root  Root
 	now   func() time.Time
 }
 
 // New creates the service.
-func New(run Runner, conns Conns) *Service {
+func New(run commandRunner, conns Conns) *Service {
 	return &Service{run: run, conns: conns, now: time.Now}
 }
 

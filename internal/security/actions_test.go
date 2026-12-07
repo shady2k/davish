@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
+	"davish/internal/runner"
 )
 
 func TestPlanAction(t *testing.T) {
@@ -50,18 +50,18 @@ func TestPlanActionRejects(t *testing.T) {
 }
 
 type fakeRun struct {
-	res  audit.Result
+	res  runner.Result
 	line string
 }
 
-func (f *fakeRun) RunLine(_ context.Context, _, _, line string) (audit.Result, error) {
+func (f *fakeRun) RunLine(_ context.Context, _, _, line string) (runner.Result, error) {
 	f.line = line
 	return f.res, nil
 }
 
 func TestApply(t *testing.T) {
 	p, _ := PlanAction(Ban, "203.0.113.9", false)
-	run := &fakeRun{res: audit.Result{Stdout: []byte("1\n")}}
+	run := &fakeRun{res: runner.Result{Stdout: []byte("1\n")}}
 	s := New(run)
 	if err := s.Apply(context.Background(), "s", Ban, "203.0.113.9", p.Command); err != nil || run.line != p.Command {
 		t.Fatalf("err = %v, ran %q", err, run.line)
@@ -76,12 +76,12 @@ func TestApply(t *testing.T) {
 	}
 
 	cases := []struct {
-		res  audit.Result
+		res  runner.Result
 		code apperr.Code
 	}{
-		{audit.Result{Exit: 1, Stderr: []byte("sudo: a password is required\n")}, apperr.CmdNeedsRoot},
-		{audit.Result{Exit: 127, Stderr: []byte("sh: 1: fail2ban-client: not found\n")}, apperr.CmdMissing},
-		{audit.Result{Exit: 255, Stdout: []byte("ERROR   Failed to access socket path\n")}, apperr.CmdFailed},
+		{runner.Result{Exit: 1, Stderr: []byte("sudo: a password is required\n")}, apperr.CmdNeedsRoot},
+		{runner.Result{Exit: 127, Stderr: []byte("sh: 1: fail2ban-client: not found\n")}, apperr.CmdMissing},
+		{runner.Result{Exit: 255, Stdout: []byte("ERROR   Failed to access socket path\n")}, apperr.CmdFailed},
 	}
 	for _, c := range cases {
 		run.res = c.res
