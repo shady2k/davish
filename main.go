@@ -40,6 +40,12 @@ var wailsJSON []byte
 var appIcon []byte
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "panel" {
+		if err := runPanel(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	// On Windows Davish also runs as its own relay to the SSH agent's pipe,
 	// so 1Password can name the app asking for a key (#332). That run has
 	// no window and exits when the relay ends.

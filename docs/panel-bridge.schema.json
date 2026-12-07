@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Davish panel bridge version 1 frame",
+  "$defs": {
+    "helloRequest": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "hello"
+        },
+        "version": {
+          "const": 1
+        },
+        "token": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{64}$"
+        }
+      },
+      "required": [
+        "op",
+        "version",
+        "token"
+      ],
+      "additionalProperties": false
+    },
+    "helloReply": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "hello"
+        },
+        "version": {
+          "const": 1
+        }
+      },
+      "required": [
+        "op",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "listRequest": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "services.list"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "listReply": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "services.list"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "tool_missing",
+            "unavailable"
+          ]
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/unit"
+          }
+        }
+      },
+      "required": [
+        "op",
+        "status",
+        "units"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "tool_missing",
+              "unavailable"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "units": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    "unit": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "load": {
+          "type": "string"
+        },
+        "active": {
+          "type": "string"
+        },
+        "sub": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "load",
+        "active",
+        "sub",
+        "description"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/helloRequest"
+    },
+    {
+      "$ref": "#/$defs/helloReply"
+    },
+    {
+      "$ref": "#/$defs/listRequest"
+    },
+    {
+      "$ref": "#/$defs/listReply"
+    }
+  ]
+}
