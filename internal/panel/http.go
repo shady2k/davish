@@ -17,9 +17,8 @@ import (
 	"golang.org/x/text/language"
 
 	"davish/internal/apperr"
+	"davish/internal/svc"
 )
-
-const frameOrigin = "wails://localhost"
 
 //go:embed services.html
 var servicesHTML string
@@ -100,10 +99,10 @@ func (p *Panel) handler(host, root string, labels map[string]messages) http.Hand
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("Content-Security-Policy",
-			"default-src 'none'; style-src 'self'; frame-ancestors "+frameOrigin+"; base-uri 'none'; form-action 'none'")
+			"default-src 'none'; style-src 'self'; frame-ancestors "+p.origin+"; base-uri 'none'; form-action 'none'")
 		origin := r.Header.Get("Origin")
 		if r.Host != host || len(r.Header.Values("Origin")) > 1 ||
-			(origin != "" && origin != self && origin != frameOrigin) {
+			(origin != "" && origin != self && origin != p.origin) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -151,7 +150,7 @@ func (p *Panel) serveServices(w http.ResponseWriter, r *http.Request, labels map
 	if lang == "ar" {
 		data.Direction = "rtl"
 	}
-	units, err := p.list(ctx)
+	units, err := svc.List(ctx, p.read)
 	if err != nil {
 		var failure *apperr.Error
 		switch {

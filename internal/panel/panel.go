@@ -2,40 +2,51 @@
 package panel
 
 import (
-	"context"
 	"errors"
+	"regexp"
+	"strconv"
 	"strings"
 
-	"davish/internal/runner"
 	"davish/internal/svc"
 )
 
 const services = "services"
 
-type listServices func(context.Context) ([]svc.Unit, error)
+// An origin must be a single CSP host source with a concrete scheme and host.
+var originPattern = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://[a-z0-9-]+(\.[a-z0-9-]+)*(:([1-9][0-9]{0,4}))?$`)
 
-// Panel owns the fixed host and its sole data operation.
+// Panel owns the fixed host, trusted embedding origin and sole data operation.
 type Panel struct {
-	host string
-	list listServices
+	host   string
+	origin string
+	read   svc.ReadUnits
 }
 
-// New uses an injected command runner for a fixed host and module.
-func New(host, module string, source runner.CommandRunner) (*Panel, error) {
-	if source == nil {
-		return nil, errors.New("panel requires a command source")
-	}
-	return newPanel(host, module, func(ctx context.Context) ([]svc.Unit, error) {
-		return svc.List(ctx, source, host)
-	})
-}
-
-func newPanel(host, module string, list listServices) (*Panel, error) {
+// New prepares a panel with a fixed launch policy and service source.
+func New(host, module, origin string, read svc.ReadUnits) (*Panel, error) {
 	if strings.TrimSpace(host) == "" {
 		return nil, errors.New("panel requires a host")
 	}
 	if module != services {
 		return nil, errors.New("panel supports only the services module")
 	}
-	return &Panel{host: host, list: list}, nil
+	if !validOrigin(origin) {
+		return nil, errors.New("panel requires one concrete embedding origin")
+	}
+	if read == nil {
+		return nil, errors.New("panel requires a services source")
+	}
+	return &Panel{host: host, origin: origin, read: read}, nil
+}
+
+func validOrigin(origin string) bool {
+	match := originPattern.FindStringSubmatch(origin)
+	if match == nil {
+		return false
+	}
+	if match[3] == "" {
+		return true
+	}
+	_, err := strconv.ParseUint(match[3], 10, 16)
+	return err == nil
 }

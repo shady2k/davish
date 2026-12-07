@@ -2,41 +2,45 @@ package panel
 
 import (
 	"context"
-	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"davish/internal/runner"
-	"davish/internal/shellx"
+	"davish/internal/svc"
 )
 
-type runFunc func(context.Context, string, string, shellx.Command) (runner.Result, error)
-
-func (f runFunc) Run(ctx context.Context, host, app string, cmd shellx.Command) (runner.Result, error) {
-	return f(ctx, host, app, cmd)
-}
-
 func TestPanelUsesOnlyTheSelectedHostAndModule(t *testing.T) {
-	source := runFunc(func(_ context.Context, host, app string, cmd shellx.Command) (runner.Result, error) {
-		if host != "one-host" || app != services || !strings.HasPrefix(cmd.String(), "systemctl list-units ") {
-			return runner.Result{}, errors.New("unexpected service request")
+	const origin = "https://shell.example:8443"
+	source := func(_ context.Context, format svc.UnitFormat) (runner.Result, error) {
+		if format != svc.UnitsJSON {
+			t.Fatalf("unexpected format %q", format)
 		}
 		return runner.Result{Stdout: []byte(`[{"unit":"demo.service","active":"active","description":"<script>not markup</script>"}]`)}, nil
-	})
-	if _, err := New("one-host", "terminal", source); err == nil {
+	}
+	if _, err := New("one-host", "terminal", origin, source); err == nil {
 		t.Fatal("terminal module accepted")
 	}
-	if _, err := New("", services, source); err == nil {
+	if _, err := New("", services, origin, source); err == nil {
 		t.Fatal("missing host accepted")
 	}
-	if _, err := New("one-host", services, nil); err == nil {
-		t.Fatal("missing runner accepted")
+	if _, err := New("one-host", services, origin, nil); err == nil {
+		t.Fatal("missing source accepted")
 	}
-	p, err := New("one-host", services, source)
+	for _, invalid := range []string{
+		"", "null", "*", "https:", "https://*.example", "https://shell.example/",
+		"https://shell.example https://another.example", "https://shell.example;upgrade-insecure-requests",
+		"https://name@shell.example", "https://shell.example:65536", "https://shell.example\n",
+	} {
+		if _, err := New("one-host", services, invalid, source); err == nil {
+			t.Errorf("invalid embedding origin accepted: %q", invalid)
+		}
+	}
+	p, err := New("one-host", services, origin, source)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	const (
 		host = "127.0.0.1:49152"
 		root = "/bootstrap/"
@@ -54,7 +58,8 @@ func TestPanelUsesOnlyTheSelectedHostAndModule(t *testing.T) {
 		{"incorrect host", "GET", root, "", "127.0.0.1:49153", 403},
 		{"foreign bootstrap origin", "GET", root, "https://example.invalid", host, 403},
 		{"cannot supply another host", "GET", root + "?host=two", self, host, 404},
-		{"bootstrap", "GET", root, "", host, 200},
+		{"other shell", "GET", root, "wails://localhost", host, 403},
+		{"bootstrap", "GET", root, origin, host, 200},
 		{"reload", "GET", root, "", host, 410},
 		{"no terminal", "GET", root + "terminal", self, host, 404},
 		{"no server list", "GET", root + "servers", self, host, 404},
@@ -77,7 +82,7 @@ func TestPanelUsesOnlyTheSelectedHostAndModule(t *testing.T) {
 				t.Fatalf("status %d, want %d", w.Code, tt.want)
 			}
 			if w.Header().Get("Cache-Control") != "no-store" ||
-				!strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors "+frameOrigin) ||
+				!strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors "+origin+";") ||
 				w.Header().Get("Access-Control-Allow-Origin") != "" || w.Header().Get("Set-Cookie") != "" {
 				t.Fatal("unexpected panel response headers")
 			}

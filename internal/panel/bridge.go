@@ -14,11 +14,12 @@ import (
 	"time"
 
 	"davish/internal/apperr"
+	"davish/internal/runner"
 	"davish/internal/svc"
 )
 
 const (
-	bridgeVersion = 1
+	bridgeVersion = 2
 	bridgeList    = "services.list"
 	maxFrame      = 2 << 20
 )
@@ -33,44 +34,43 @@ type bridge struct {
 
 // ServeBridge attaches to the launcher's authenticated socket. That
 // connection is the panel's lifetime and carries only typed Services data.
-func ServeBridge(ctx context.Context, host, module, socket, token string, assets fs.FS, ready func(string) error) error {
-	p, err := newPanel(host, module, nil)
-	if err != nil {
-		return err
-	}
+func ServeBridge(ctx context.Context, host, module, origin, socket, token string, assets fs.FS, ready func(string) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	b, err := openBridge(ctx, cancel, socket, token)
+	b := &bridge{ctx: ctx, cancel: cancel, frames: make(chan []byte, 1), slot: make(chan struct{}, 1)}
+	p, err := New(host, module, origin, b.readUnits)
 	if err != nil {
 		return err
 	}
-	p.list = b.list
+	if err := b.open(socket, token); err != nil {
+		return err
+	}
 	return p.Serve(ctx, assets, ready)
 }
 
-func openBridge(ctx context.Context, cancel context.CancelFunc, socket, token string) (*bridge, error) {
+func (b *bridge) open(socket, token string) error {
 	if !validSocket(socket) {
-		return nil, errors.New("panel requires a private Unix socket")
+		return errors.New("panel requires a private Unix socket")
 	}
 	if len(token) != 64 {
-		return nil, errors.New("panel requires a launch token")
+		return errors.New("panel requires a launch token")
 	}
 	if _, err := hex.DecodeString(token); err != nil {
-		return nil, errors.New("invalid panel launch token")
+		return errors.New("invalid panel launch token")
 	}
-	wire, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)
+	wire, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(b.ctx, "unix", socket)
 	if err != nil {
-		return nil, errors.New("could not connect to the panel bridge")
+		return errors.New("could not connect to the panel bridge")
 	}
-	context.AfterFunc(ctx, func() { _ = wire.Close() })
-	b := &bridge{ctx: ctx, cancel: cancel, wire: wire, frames: make(chan []byte, 1), slot: make(chan struct{}, 1)}
+	context.AfterFunc(b.ctx, func() { _ = wire.Close() })
+	b.wire = wire
 	scan := bufio.NewScanner(wire)
 	scan.Buffer(make([]byte, 4096), maxFrame)
 	if err := b.authenticate(scan, token); err != nil {
-		return nil, err
+		return err
 	}
 	go b.receive(scan)
-	return b, nil
+	return nil
 }
 
 func validSocket(socket string) bool {
@@ -136,80 +136,59 @@ func bridgeOffline() error {
 	return apperr.New(apperr.ConnNotConnected, "panel bridge is closed")
 }
 
-func (b *bridge) list(ctx context.Context) ([]svc.Unit, error) {
+func (b *bridge) readUnits(ctx context.Context, format svc.UnitFormat) (runner.Result, error) {
 	select {
 	case b.slot <- struct{}{}:
 		defer func() { <-b.slot }()
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return runner.Result{}, ctx.Err()
 	case <-b.ctx.Done():
-		return nil, bridgeOffline()
+		return runner.Result{}, bridgeOffline()
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return runner.Result{}, err
 	}
 	if b.ctx.Err() != nil {
-		return nil, bridgeOffline()
+		return runner.Result{}, bridgeOffline()
 	}
 	// Only one response can be in flight. If it is abandoned, close the
 	// socket so that a late response cannot land in the next request.
 	stop := context.AfterFunc(ctx, b.cancel)
 	defer stop()
 	request := struct {
-		Op string `json:"op"`
-	}{bridgeList}
+		Op     string         `json:"op"`
+		Format svc.UnitFormat `json:"format"`
+	}{bridgeList, format}
 	if err := json.NewEncoder(b.wire).Encode(request); err != nil {
 		b.cancel()
-		return nil, bridgeOffline()
+		return runner.Result{}, bridgeOffline()
 	}
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return runner.Result{}, ctx.Err()
 	case <-b.ctx.Done():
-		return nil, bridgeOffline()
+		return runner.Result{}, bridgeOffline()
 	case frame := <-b.frames:
 		return b.listResult(frame)
 	}
 }
 
-func (b *bridge) listResult(frame []byte) ([]svc.Unit, error) {
+func (b *bridge) listResult(frame []byte) (runner.Result, error) {
 	var reply struct {
-		Op     string            `json:"op"`
-		Status string            `json:"status"`
-		Units  []json.RawMessage `json:"units"`
+		Op     string  `json:"op"`
+		Status string  `json:"status"`
+		Exit   *int    `json:"exit"`
+		Stdout *string `json:"stdout"`
 	}
-	if decodeFrame(frame, &reply, "op", "status", "units") && reply.Op == bridgeList && reply.Units != nil {
+	if decodeFrame(frame, &reply, "op", "status", "exit", "stdout") && reply.Op == bridgeList &&
+		reply.Exit != nil && reply.Stdout != nil {
 		switch {
-		case reply.Status == "tool_missing" && len(reply.Units) == 0:
-			return nil, apperr.New(apperr.CmdMissing, "systemctl is not available")
-		case reply.Status == "unavailable" && len(reply.Units) == 0:
-			return nil, apperr.New(apperr.ConnNotConnected, "service data is unavailable")
-		case reply.Status == "ok":
-			if units, ok := decodeUnits(reply.Units); ok {
-				return units, nil
-			}
+		case reply.Status == "ok" && *reply.Exit >= 0 && *reply.Exit <= 255:
+			return runner.Result{Exit: *reply.Exit, Stdout: []byte(*reply.Stdout)}, nil
+		case reply.Status == "unavailable" && *reply.Exit == 0 && *reply.Stdout == "":
+			return runner.Result{}, apperr.New(apperr.ConnNotConnected, "service data is unavailable")
 		}
 	}
 	b.cancel()
-	return nil, apperr.New(apperr.Internal, "invalid services reply from the panel bridge")
-}
-
-func decodeUnits(rows []json.RawMessage) ([]svc.Unit, bool) {
-	units := make([]svc.Unit, 0, len(rows))
-	for _, row := range rows {
-		var u struct {
-			Name        *string `json:"name"`
-			Load        *string `json:"load"`
-			Active      *string `json:"active"`
-			Sub         *string `json:"sub"`
-			Description *string `json:"description"`
-		}
-		if !decodeFrame(row, &u, "name", "load", "active", "sub", "description") ||
-			u.Name == nil || *u.Name == "" || u.Load == nil ||
-			u.Active == nil || u.Sub == nil || u.Description == nil {
-			return nil, false
-		}
-		units = append(units, svc.Unit{Name: *u.Name, Load: *u.Load, Active: *u.Active, Sub: *u.Sub, Description: *u.Description})
-	}
-	return units, true
+	return runner.Result{}, apperr.New(apperr.Internal, "invalid services reply from the panel bridge")
 }

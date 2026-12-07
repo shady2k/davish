@@ -60,16 +60,34 @@ func (s *Service) asRoot(ctx context.Context, serverID, line string, refused err
 	return checkExit(res)
 }
 
-// List returns the server's service units sorted by name. It asks for JSON
-// (systemd 245+) and falls back to the plain table on older systems.
+// UnitFormat identifies one of the supported systemctl list-units formats.
+type UnitFormat string
+
+// The formats accepted by the service listing operation.
+const (
+	UnitsJSON  UnitFormat = "json"
+	UnitsPlain UnitFormat = "plain"
+)
+
+// ReadUnits runs the read-only list-units operation in the requested format.
+type ReadUnits func(context.Context, UnitFormat) (runner.Result, error)
+
+// List returns the server's service units sorted by name.
 func (s *Service) List(ctx context.Context, serverID string) ([]Unit, error) {
-	return List(ctx, s.run, serverID)
+	return List(ctx, func(ctx context.Context, format UnitFormat) (runner.Result, error) {
+		args := []string{"list-units", "--type=service", "--all", "--no-pager"}
+		if format == UnitsJSON {
+			args = append(args, "--output=json")
+		} else {
+			args = append(args, "--plain", "--no-legend")
+		}
+		return s.run.Run(ctx, serverID, app, shellx.Cmd("systemctl", args...))
+	})
 }
 
-// List reads services through a command source without wiring service actions.
-func List(ctx context.Context, source runner.CommandRunner, serverID string) ([]Unit, error) {
-	base := []string{"list-units", "--type=service", "--all", "--no-pager"}
-	res, err := source.Run(ctx, serverID, app, shellx.Cmd("systemctl", append(base, "--output=json")...))
+// List asks for JSON (systemd 245+) and falls back to a plain table on older systems.
+func List(ctx context.Context, read ReadUnits) ([]Unit, error) {
+	res, err := read(ctx, UnitsJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +98,7 @@ func List(ctx context.Context, source runner.CommandRunner, serverID string) ([]
 	if err != nil {
 		// Before 245, --output only applied to journal lines and the
 		// table was printed anyway.
-		res, err = source.Run(ctx, serverID, app, shellx.Cmd("systemctl", append(base, "--plain", "--no-legend")...))
+		res, err = read(ctx, UnitsPlain)
 		if err != nil {
 			return nil, err
 		}

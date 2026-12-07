@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Davish panel bridge version 1 frame",
+  "title": "Davish panel bridge version 2 frame",
   "$defs": {
     "helloRequest": {
       "type": "object",
@@ -9,7 +9,7 @@
           "const": "hello"
         },
         "version": {
-          "const": 1
+          "const": 2
         },
         "token": {
           "type": "string",
@@ -30,7 +30,7 @@
           "const": "hello"
         },
         "version": {
-          "const": 1
+          "const": 2
         }
       },
       "required": [
@@ -44,10 +44,17 @@
       "properties": {
         "op": {
           "const": "services.list"
+        },
+        "format": {
+          "enum": [
+            "json",
+            "plain"
+          ]
         }
       },
       "required": [
-        "op"
+        "op",
+        "format"
       ],
       "additionalProperties": false
     },
@@ -60,69 +67,42 @@
         "status": {
           "enum": [
             "ok",
-            "tool_missing",
             "unavailable"
           ]
         },
-        "units": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/unit"
-          }
+        "exit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "stdout": {
+          "type": "string"
         }
       },
       "required": [
         "op",
         "status",
-        "units"
+        "exit",
+        "stdout"
       ],
       "additionalProperties": false,
       "if": {
         "properties": {
           "status": {
-            "enum": [
-              "tool_missing",
-              "unavailable"
-            ]
+            "const": "unavailable"
           }
         }
       },
       "then": {
         "properties": {
-          "units": {
-            "maxItems": 0
+          "exit": {
+            "const": 0
+          },
+          "stdout": {
+            "const": ""
           }
         }
       }
-    },
-    "unit": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "type": "string",
-          "minLength": 1
-        },
-        "load": {
-          "type": "string"
-        },
-        "active": {
-          "type": "string"
-        },
-        "sub": {
-          "type": "string"
-        },
-        "description": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "load",
-        "active",
-        "sub",
-        "description"
-      ],
-      "additionalProperties": false
     }
   },
   "oneOf": [
