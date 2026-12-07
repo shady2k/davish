@@ -2,13 +2,15 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vitest/config'
 
+import { panelMessages } from './panel-messages'
+
 // The version shown in About comes from wails.json, the one the build stamps.
 const wails = JSON.parse(readFileSync(new URL('../wails.json', import.meta.url), 'utf8')) as {
   info: { productVersion: string }
 }
 
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [svelte(), panelMessages()],
   // The manifest lets scripts/bundle-budget.mjs tell the first screen's
   // chunks from those loaded later.
   build: { manifest: true },
