@@ -1,5 +1,7 @@
 :root {
   color-scheme: light dark;
+  background-color: Canvas;
+  color: CanvasText;
   font: 14px system-ui, sans-serif;
 }
 
