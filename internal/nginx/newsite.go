@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"errors"
+	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -139,10 +141,16 @@ func (s *Service) Options(ctx context.Context, serverID string) (SiteOptions, er
 	}
 	o := SiteOptions{PHPSockets: []string{}}
 	if _, err := sc.Stat(ctx, DirAvailable); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return SiteOptions{}, err
+		}
 		o.ConfD = true
 	}
 	for _, pattern := range []string{"/run/php/*.sock", "/var/run/php/*.sock", "/run/php-fpm/*.sock"} {
-		entries, _ := sc.List(ctx, path.Dir(pattern))
+		entries, err := sc.List(ctx, path.Dir(pattern))
+		if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, os.ErrPermission) {
+			return SiteOptions{}, err
+		}
 		for _, entry := range entries {
 			m := entry.Path
 			if ok, _ := path.Match(pattern, m); !ok {
@@ -174,6 +182,8 @@ func (s *Service) PlanCreate(ctx context.Context, serverID string, n NewSite, co
 	p := planCreate(n, config, opts.ConfD)
 	if _, err := sc.Stat(ctx, p.Path); err == nil {
 		return CreatePlan{}, apperr.New(apperr.FSExists, "a site with this name exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return CreatePlan{}, err
 	}
 	return p, nil
 }

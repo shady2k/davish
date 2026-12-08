@@ -2,6 +2,7 @@ package nginx
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path"
 	"strings"
@@ -41,9 +42,15 @@ func (s *Service) PlanToggle(ctx context.Context, serverID, name string, enable 
 	}
 	avail, link := path.Join(DirAvailable, name), path.Join(DirEnabled, name)
 	if _, err := sc.Stat(ctx, avail); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return TogglePlan{}, err
+		}
 		return TogglePlan{}, apperr.New(apperr.NotFound, "no such site in sites-available")
 	}
 	fi, lerr := sc.Stat(ctx, link)
+	if lerr != nil && !errors.Is(lerr, os.ErrNotExist) {
+		return TogglePlan{}, lerr
+	}
 	var cmd shellx.Command
 	switch {
 	case enable && lerr == nil:
