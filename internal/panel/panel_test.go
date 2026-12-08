@@ -1,0 +1,224 @@
+package panel
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"davish/internal/apperr"
+	"davish/internal/conn"
+	"davish/internal/svc"
+)
+
+const testOrigin = "https://launcher.example"
+
+func servePeer(t *testing.T, version any) (*bridge, net.Conn) {
+	t.Helper()
+	socket, token, peers := listen(t, version)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+	b, err := openBridge(ctx, cancel, socket, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.cancel)
+	return b, <-peers
+}
+
+func listen(t *testing.T, version any) (string, string, <-chan net.Conn) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix socket permissions")
+	}
+	dir, err := os.MkdirTemp("", "davish-panel-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "panel.sock")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var secret [32]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		t.Fatal(err)
+	}
+	token := hex.EncodeToString(secret[:])
+	peers := make(chan net.Conn, 1)
+	done := make(chan struct{})
+	t.Cleanup(func() {
+		_ = listener.Close()
+		<-done
+		select {
+		case wire := <-peers:
+			_ = wire.Close()
+		default:
+		}
+	})
+	go func() {
+		defer close(done)
+		wire, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		_ = wire.SetDeadline(time.Now().Add(5 * time.Second))
+		var hello struct{ Op, Version, Token string }
+		if err := json.NewDecoder(wire).Decode(&hello); err != nil ||
+			hello.Op != "hello" || hello.Version != "davish-panel-v3" || hello.Token != token {
+			t.Error("invalid child handshake")
+			_ = wire.Close()
+			return
+		}
+		if err := json.NewEncoder(wire).Encode(map[string]any{"op": "hello", "version": version}); err != nil {
+			t.Error(err)
+			_ = wire.Close()
+			return
+		}
+		peers <- wire
+	}()
+	return path, token, peers
+}
+
+func TestRefusesVersionBeforeBootstrap(t *testing.T) {
+	socket, token, _ := listen(t, 2)
+	ready := false
+	err := Serve(t.Context(), "Local", "services", testOrigin, socket, token,
+		fstest.MapFS{"panel.html": {Data: []byte("<html>")}}, func(string) error { ready = true; return nil })
+	if err == nil || !strings.Contains(err.Error(), "davish-panel-v3") || ready {
+		t.Fatalf("handshake error = %v, URL announced = %t", err, ready)
+	}
+}
+
+func TestReadOnlyWire(t *testing.T) {
+	b, peer := servePeer(t, bridgeVersion)
+	defer peer.Close() //nolint:errcheck // test socket
+	if _, err := b.Exec(t.Context(), conn.ExecRequest{Argv: []string{"uname"}}); !errors.Is(err, conn.ErrUnsupported) {
+		t.Fatalf("foreign operation error = %v", err)
+	}
+	result := execList(t, b, peer)
+	reply := `{"op":"systemd.list-units","exit":0,"stdout":"[]","stderr":""}` + "\n"
+	if _, err := io.WriteString(peer, reply); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInterruptedList(t *testing.T) {
+	for _, name := range []string{"disconnected", "cancelled", "truncated", "invalid"} {
+		t.Run(name, func(t *testing.T) {
+			b, peer := servePeer(t, bridgeVersion)
+			defer peer.Close() //nolint:errcheck // test socket
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			result := execListContext(ctx, t, b, peer)
+			switch name {
+			case "disconnected":
+				_ = peer.Close()
+			case "cancelled":
+				cancel()
+				var buf [1]byte
+				if _, err := peer.Read(buf[:]); !errors.Is(err, io.EOF) {
+					t.Fatalf("launcher did not observe cancellation: %v", err)
+				}
+			case "truncated":
+				_, _ = io.WriteString(peer, `{"op":"systemd.list-units","error":"truncated"}`+"\n")
+			case "invalid":
+				_, _ = io.WriteString(peer, `{"op":"systemd.list-units","exit":0,"stdout":"partial","stderr":"","exit":0}`+"\n")
+			}
+			err := <-result
+			var app *apperr.Error
+			switch name {
+			case "disconnected":
+				if !errors.As(err, &app) || app.Code != apperr.ConnNotConnected {
+					t.Fatalf("connection error = %v", err)
+				}
+			case "cancelled":
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("cancellation error = %v", err)
+				}
+			case "truncated":
+				if !errors.Is(err, conn.ErrTruncated) {
+					t.Fatalf("truncation error = %v", err)
+				}
+			case "invalid":
+				if !errors.As(err, &app) || app.Code != apperr.Internal {
+					t.Fatalf("invalid frame error = %v", err)
+				}
+			}
+		})
+	}
+}
+
+func execList(t *testing.T, b *bridge, peer net.Conn) <-chan error {
+	t.Helper()
+	return execListContext(t.Context(), t, b, peer)
+}
+
+func execListContext(ctx context.Context, t *testing.T, b *bridge, peer net.Conn) <-chan error {
+	t.Helper()
+	result := make(chan error, 1)
+	go func() {
+		_, err := b.Exec(ctx, conn.ExecRequest{Argv: svc.ListCommand(svc.UnitsJSON).Args()})
+		result <- err
+	}()
+	line, err := bufio.NewReader(peer).ReadString('\n')
+	if err != nil || line != `{"op":"systemd.list-units","format":"json"}`+"\n" {
+		t.Fatalf("list request %q, %v", line, err)
+	}
+	return result
+}
+
+func TestSingleBootstrapAndOrigin(t *testing.T) {
+	p := &panel{host: "one host", module: services, origin: testOrigin}
+	const self = "http://127.0.0.1:7788"
+	h := p.handler("127.0.0.1:7788", "/one/", []byte("<html>panel"), fstest.MapFS{})
+	for _, tt := range []struct {
+		url, origin, referer string
+		status               int
+	}{
+		{self + "/one/api/panel", self, "", http.StatusNotFound},
+		{"http://example.test/one/", testOrigin, "", http.StatusForbidden},
+		{self + "/one/", "https://example.test", "", http.StatusForbidden},
+		{self + "/one/", testOrigin, "", http.StatusOK},
+		{self + "/one/api/panel", testOrigin, "", http.StatusNotFound},
+		{self + "/one/api/panel", "", self + "/one/", http.StatusOK},
+		{self + "/one/", testOrigin, "", http.StatusGone},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tt.url, nil)
+		if tt.origin != "" {
+			req.Header.Set("Origin", tt.origin)
+		}
+		if tt.referer != "" {
+			req.Header.Set("Referer", tt.referer)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tt.status {
+			t.Errorf("%s from %q: status = %d, want %d", tt.url, tt.origin, rec.Code, tt.status)
+		}
+		if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "frame-ancestors "+testOrigin+";") {
+			t.Fatal("missing embedding policy")
+		}
+	}
+}

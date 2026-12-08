@@ -1,0 +1,54 @@
+<script lang="ts">
+  import { untrack, type Component } from 'svelte'
+
+  import type { AppDef, AppProps, EmbeddedHost } from './apps/types'
+  import { setWindowContext } from './lib/wm/context'
+  import type { WindowState } from './lib/wm/windowManager.svelte'
+
+  let {
+    app,
+    component: Module,
+    embedded,
+  }: {
+    app: AppDef
+    component: Component<AppProps>
+    embedded: EmbeddedHost
+  } = $props()
+
+  const win = untrack((): WindowState => ({
+    id: 'panel',
+    appId: app.id,
+    serverID: 'panel',
+    title: app.label,
+    rect: { x: 0, y: 0, ...app.size },
+    z: 0,
+    minimized: false,
+    snap: null,
+    animating: false,
+  }))
+
+  setWindowContext({
+    win,
+    focused: true,
+    showing: true,
+    get theme() {
+      return app.theme
+    },
+    embedded: true,
+    startDrag: () => {},
+    toggleMaximize: () => {},
+  })
+</script>
+
+<main class={app.theme === 'dark' ? 'glass-dark' : 'glass glass-strong'}>
+  <Module {win} {embedded} />
+</main>
+
+<style>
+  main {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+  }
+</style>

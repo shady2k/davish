@@ -167,7 +167,7 @@
     style:width={sideW === null ? undefined : `${sideW}px`}
     bind:this={nav}
   >
-    <TitleBar bare />
+    {#if import.meta.env.MODE !== 'panel' || !ctx.embedded}<TitleBar bare />{/if}
     {#if filterSearchLabel}
       <label class="side-search">
         <Icon name="search" size={13} />

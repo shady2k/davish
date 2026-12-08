@@ -1,5 +1,6 @@
 import type { Component } from 'svelte'
 
+import type { Unit } from '../lib/api/services'
 import type { Platform } from '../lib/api/servers'
 import type { IconName } from '../lib/ui/icons'
 import type { WindowState } from '../lib/wm/windowManager.svelte'
@@ -32,8 +33,15 @@ export type AppId =
   | 'snippets'
   | 'widgets'
 
+export interface EmbeddedHost {
+  host: string
+  systemdUnavailable: string
+  listServices: () => Promise<Unit[]>
+}
+
 export interface AppProps {
   win: WindowState
+  embedded?: EmbeddedHost
 }
 
 export interface AppDef {

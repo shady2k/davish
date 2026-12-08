@@ -20,7 +20,7 @@
   import ServiceInspector from './ServiceInspector.svelte'
   import { counts, type Filter, FILTERS, health, shortName, visible } from './units'
 
-  let { win }: AppProps = $props()
+  let { win, embedded }: AppProps = $props()
 
   const ctx = getWindowContext()
 
@@ -34,8 +34,10 @@
 
   $effect(() => save('services', { filter }))
 
-  const server = $derived(servers.list.find((s) => s.id === win.serverID))
-  const connected = $derived(server?.state === 'connected')
+  const inPanel = import.meta.env.MODE === 'panel'
+  const server = $derived(inPanel ? undefined : servers.list.find((s) => s.id === win.serverID))
+  const host = $derived((inPanel ? embedded?.host : server?.name) ?? '')
+  const connected = $derived(inPanel || server?.state === 'connected')
   const shown = $derived(units ? visible(units, filter, query) : [])
   const current = $derived(units?.find((u) => u.name === selected) ?? null)
 
@@ -72,10 +74,23 @@
     const current = attempt()
     loading = true
     try {
-      units = await backend.list(win.serverID)
-      error = ''
+      const result = await (inPanel && embedded
+        ? embedded.listServices()
+        : backend.list(win.serverID))
+      if (current()) {
+        units = result
+        error = ''
+      }
     } catch (e) {
-      if (current()) error = toUserError(e).message
+      if (current()) {
+        const failure = toUserError(e)
+        error =
+          inPanel &&
+          embedded &&
+          (failure.code === 'CMD_MISSING' || failure.code === 'PLATFORM_UNSUPPORTED')
+            ? embedded.systemdUnavailable
+            : failure.message
+      }
     } finally {
       if (current()) loading = false
     }
@@ -115,7 +130,7 @@
 </script>
 
 <FilterShell
-  group={server?.name ?? ''}
+  group={host}
   {filters}
   bind:filter={() => filter, (f) => (filter = f as Filter)}
   sidebarLabel={t.services.sections}
@@ -125,6 +140,7 @@
   ready={connected && units !== null}
   footer={t.services.count(shown.length)}
   {error}
+  detail={inPanel ? undefined : inspector}
   onrefresh={() => void refresh()}
 >
   {#snippet placeholder()}
@@ -133,6 +149,7 @@
     {:else}
       <LoadState
         serverID={win.serverID}
+        embedded={inPanel}
         {error}
         icon="services"
         loading={t.services.loading}
@@ -149,11 +166,12 @@
       onselect={(n) => (selected = n)}
     />
   {/snippet}
-  {#snippet detail()}
-    {#if current}
-      <ServiceInspector serverID={win.serverID} unit={current} onchanged={() => void refresh()} />
-    {:else}
-      <Empty icon="services" title={t.services.noSelection} />
-    {/if}
-  {/snippet}
 </FilterShell>
+
+{#snippet inspector()}
+  {#if current}
+    <ServiceInspector serverID={win.serverID} unit={current} onchanged={() => void refresh()} />
+  {:else}
+    <Empty icon="services" title={t.services.noSelection} />
+  {/if}
+{/snippet}
