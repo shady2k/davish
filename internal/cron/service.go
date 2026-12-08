@@ -123,8 +123,11 @@ func (s *Service) List(ctx context.Context, serverID string) (Table, error) {
 		if err != nil && fatalFileError(err) {
 			return Table{}, err
 		}
-		if err != nil && access == rootOpen {
+		if err != nil && access == rootOpen && !errors.Is(err, conn.ErrTruncated) {
 			data, _, err = s.readAsRoot(ctx, serverID, p)
+			if fatalFileError(err) {
+				return Table{}, err
+			}
 			if err == nil && data == "" {
 				err = errUnread
 			}
@@ -219,13 +222,14 @@ func systemFiles(ctx context.Context, sc conn.FileOps) ([]string, error) {
 	return files, nil
 }
 
+const maxCrontabBytes = 1 << 20
+
 func readFile(ctx context.Context, sc conn.FileOps, path string) (string, error) {
-	const limit = 1 << 20
-	file, err := sc.Read(ctx, path, &conn.ByteRange{Length: limit + 1})
+	file, err := sc.Read(ctx, path, &conn.ByteRange{Length: maxCrontabBytes + 1})
 	if err != nil {
 		return "", err
 	}
-	if len(file.Data) > limit {
+	if len(file.Data) > maxCrontabBytes {
 		return "", conn.ErrTruncated
 	}
 	return string(file.Data), nil
