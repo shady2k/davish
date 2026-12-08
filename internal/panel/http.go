@@ -18,6 +18,8 @@ import (
 	"davish/internal/svc"
 )
 
+const serviceListTimeout = 30 * time.Second
+
 func (p *panel) serve(ctx context.Context, assets fs.FS, ready func(string) error) error {
 	page, err := fs.ReadFile(assets, "panel.html")
 	if err != nil {
@@ -108,7 +110,7 @@ func (p *panel) handler(host, root string, page []byte, assets fs.FS) http.Handl
 }
 
 func (p *panel) listServices(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), serviceListTimeout)
 	defer cancel()
 	units, err := p.services.List(ctx, p.host)
 	if err != nil {

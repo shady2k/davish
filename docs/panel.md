@@ -68,9 +68,14 @@ or an unavailable manager appears as an error in the module.
 
 There is one in-flight operation per socket. The launcher must close the socket
 on frame close or connection revocation and cancel its pending operation when
-the socket closes. This ends the child and cancels its HTTP handlers.
+the socket closes. Peer closure ends a child with an open bridge and
+cancels its HTTP handlers. The launcher owns the child process lifetime
+even after the child retires a timed-out bridge.
 
 An HTTP request can time out while its host operation is still in flight.
 The page displays the timeout and stays open. A refresh waits for the old
 reply to be discarded before sending another operation. It has its own
-deadline, including any time spent waiting for the previous reply.
+deadline, including any time spent waiting for the previous reply. If no
+reply arrives within 35 seconds of starting the exchange, the child closes
+the bridge socket. The page stays open and refresh reports
+`CONN_NOT_CONNECTED`. Reopen the frame to establish a new bridge.

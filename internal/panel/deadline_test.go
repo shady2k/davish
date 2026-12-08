@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
@@ -91,5 +94,96 @@ func TestHTTPDeadlineDiscardsLateReplyAndAllowsRefresh(t *testing.T) {
 	}
 	if err := <-replies; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHTTPRefreshReportsLostBridgeWhenPeerNeverReplies(t *testing.T) {
+	socket, token, peers := listen(t, bridgeVersion)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	ready := make(chan string, 1)
+	stopped := make(chan error, 1)
+	go func() {
+		stopped <- Serve(ctx, "host", services, testOrigin, socket, token,
+			fstest.MapFS{"panel.html": {Data: []byte("page")}}, func(url string) error {
+				ready <- url
+				return nil
+			})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-stopped; err != nil {
+			t.Error(err)
+		}
+	})
+	var root string
+	select {
+	case root = <-ready:
+	case <-ctx.Done():
+		t.Fatal("panel did not start")
+	}
+	peer := <-peers
+	t.Cleanup(func() { _ = peer.Close() })
+	if err := peer.SetDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	peerDone := make(chan error, 1)
+	go func() {
+		reader := bufio.NewReader(peer)
+		if _, err := reader.ReadString('\n'); err != nil {
+			peerDone <- err
+			return
+		}
+		// Leave the socket open without replying. A retry cannot send a
+		// second operation on this uncorrelated stream.
+		if _, err := reader.ReadByte(); err != nil {
+			peerDone <- err
+			return
+		}
+		peerDone <- errors.New("received a second operation on the same socket")
+	}()
+
+	bootstrap, err := url.Parse(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverOrigin := bootstrap.Scheme + "://" + bootstrap.Host
+	get := func(path string, failure *apperr.Error) int {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, root+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", serverOrigin)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET %q: %v", path, errors.Unwrap(err))
+		}
+		defer res.Body.Close() //nolint:errcheck // test response
+		if failure != nil {
+			if err := json.NewDecoder(res.Body).Decode(failure); err != nil {
+				t.Fatalf("GET %q returned HTTP %d with invalid JSON: %v", path, res.StatusCode, err)
+			}
+		}
+		return res.StatusCode
+	}
+	if status := get("", nil); status != http.StatusOK {
+		t.Fatalf("bootstrap HTTP %d", status)
+	}
+	for _, code := range []apperr.Code{apperr.CmdTimeout, apperr.ConnNotConnected, apperr.ConnNotConnected} {
+		var failure apperr.Error
+		status := get("api/services", &failure)
+		if status != http.StatusBadGateway || failure.Code != code {
+			t.Fatalf("wanted %s, got HTTP %d with %+v", code, status, failure)
+		}
+		t.Logf("HTTP %d %s", status, failure.Code)
+	}
+	select {
+	case err := <-peerDone:
+		if !errors.Is(err, io.EOF) {
+			t.Fatalf("peer received %v, want EOF", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("bridge socket stayed open")
 	}
 }

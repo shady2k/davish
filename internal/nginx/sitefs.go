@@ -2,7 +2,6 @@ package nginx
 
 import (
 	"context"
-	"os"
 	"path"
 	"sort"
 	"strings"
@@ -15,8 +14,8 @@ import (
 type siteFS interface {
 	// names lists the files and links directly in dir.
 	names(dir string) []string
-	isLink(p string) (bool, error)
-	readLink(p string) (string, error)
+	// linkTarget returns an empty target for an existing regular entry.
+	linkTarget(p string) (string, error)
 	// read returns a file's text, following links.
 	read(p string) (string, error)
 }
@@ -29,17 +28,9 @@ type hostFS struct {
 
 func (f hostFS) names(dir string) []string { return dirNames(f.ctx, f.sc, dir) }
 
-func (f hostFS) isLink(p string) (bool, error) {
-	fi, err := f.sc.Stat(f.ctx, p)
-	if err != nil {
-		return false, err
-	}
-	return fi.Mode&os.ModeSymlink != 0, nil
-}
-
-func (f hostFS) readLink(p string) (string, error) {
-	fi, err := f.sc.Stat(f.ctx, p)
-	return fi.LinkTarget, err
+func (f hostFS) linkTarget(p string) (string, error) {
+	info, err := f.sc.Stat(f.ctx, p)
+	return info.LinkTarget, err
 }
 
 func (f hostFS) read(p string) (string, error) { return readFile(f.ctx, f.sc, p) }
@@ -53,20 +44,16 @@ func listSites(fsys siteFS) []Site {
 	}
 	for _, name := range fsys.names(DirEnabled) {
 		p := path.Join(DirEnabled, name)
-		link, err := fsys.isLink(p)
+		target, err := fsys.linkTarget(p)
 		if err != nil {
 			continue
 		}
 		site := sites[name]
-		if link {
-			target, err := fsys.readLink(p)
-			if err == nil && site != nil && resolve(DirEnabled, target) == site.Path {
-				site.Enabled = true
-				continue
-			}
-			// A link to somewhere else: shown as its own site, read
-			// through the link.
+		if target != "" && site != nil && resolve(DirEnabled, target) == site.Path {
+			site.Enabled = true
+			continue
 		}
+		// A standalone entry or a link to somewhere else is its own site.
 		sites["enabled:"+name] = &Site{Name: name, Path: p, Kind: KindSite, Enabled: true}
 	}
 	for _, name := range fsys.names(DirConfD) {

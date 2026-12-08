@@ -80,7 +80,7 @@ func (s *Service) Authorized(ctx context.Context, serverID string) (Authorized, 
 	}
 	home, err := sc.Stat(ctx, ".")
 	if err != nil {
-		return Authorized{}, apperr.Wrap(apperr.Internal, "cannot find the home folder", err)
+		return Authorized{}, keyFileError(err, apperr.Internal, "cannot find the home folder")
 	}
 	p := path.Join(home.Path, ".ssh", "authorized_keys")
 	out := Authorized{Path: p, Keys: []AuthorizedKey{}}
@@ -89,7 +89,7 @@ func (s *Service) Authorized(ctx context.Context, serverID string) (Authorized, 
 		return out, nil
 	}
 	if err != nil {
-		return Authorized{}, apperr.Wrap(apperr.FSPermissionDenied, "cannot read authorized_keys", err)
+		return Authorized{}, keyFileError(err, apperr.FSPermissionDenied, "cannot read authorized_keys")
 	}
 	login, err := s.conns.LoginKeys(ctx, serverID)
 	if err != nil {
@@ -276,6 +276,16 @@ func (s *Service) shell(ctx context.Context, serverID, command string) error {
 		return apperr.New(apperr.FSPermissionDenied, "permission denied")
 	}
 	return apperr.New(apperr.CmdFailed, "command failed")
+}
+
+// keyFileError keeps the outcome supplied by the transport. The fallback
+// gives context to filesystem errors that carry no application code.
+func keyFileError(err error, code apperr.Code, message string) error {
+	var typed *apperr.Error
+	if errors.As(err, &typed) {
+		return err
+	}
+	return apperr.Wrap(code, message, err)
 }
 
 func readSmall(ctx context.Context, files conn.FileOps, p string) ([]byte, error) {

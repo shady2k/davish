@@ -37,7 +37,7 @@ func (s *Service) ServerKeys(ctx context.Context, serverID string) ([]ServerKey,
 	}
 	home, err := sc.Stat(ctx, ".")
 	if err != nil {
-		return nil, apperr.Wrap(apperr.Internal, "cannot find the home folder", err)
+		return nil, keyFileError(err, apperr.Internal, "cannot find the home folder")
 	}
 	dir := path.Join(home.Path, ".ssh")
 	keys := []ServerKey{}
@@ -46,7 +46,7 @@ func (s *Service) ServerKeys(ctx context.Context, serverID string) ([]ServerKey,
 		return keys, nil
 	}
 	if err != nil {
-		return nil, apperr.Wrap(apperr.FSPermissionDenied, "cannot list ~/.ssh", err)
+		return nil, keyFileError(err, apperr.FSPermissionDenied, "cannot list ~/.ssh")
 	}
 	for _, e := range entries {
 		name, ok := strings.CutSuffix(e.Name, ".pub")
@@ -97,7 +97,7 @@ func (s *Service) PlanCreate(ctx context.Context, serverID, name, comment string
 	}
 	home, err := sc.Stat(ctx, ".")
 	if err != nil {
-		return CreatePlan{}, apperr.Wrap(apperr.Internal, "cannot find the home folder", err)
+		return CreatePlan{}, keyFileError(err, apperr.Internal, "cannot find the home folder")
 	}
 	dir := path.Join(home.Path, ".ssh")
 	p := path.Join(dir, name)

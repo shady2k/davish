@@ -24,6 +24,9 @@ const (
 	bridgeVersion = "davish-panel-v3"
 	listUnitsOp   = "systemd.list-units"
 	maxFrame      = 2 << 20
+	// Keep draining briefly after an HTTP timeout. The protocol has no
+	// request ID, so the socket cannot carry another request if this expires.
+	listReplyTimeout = serviceListTimeout + 5*time.Second
 )
 
 type bridge struct {
@@ -31,6 +34,7 @@ type bridge struct {
 	cancel context.CancelFunc
 	wire   net.Conn
 	frames chan []byte
+	done   chan struct{}
 	slot   chan struct{}
 }
 
@@ -45,7 +49,10 @@ func openBridge(ctx context.Context, cancel context.CancelFunc, socket, token st
 	if err != nil {
 		return nil, errors.New("could not connect to the panel bridge")
 	}
-	b := &bridge{ctx: ctx, cancel: cancel, wire: wire, frames: make(chan []byte, 1), slot: make(chan struct{}, 1)}
+	b := &bridge{
+		ctx: ctx, cancel: cancel, wire: wire, frames: make(chan []byte, 1),
+		done: make(chan struct{}), slot: make(chan struct{}, 1),
+	}
 	context.AfterFunc(ctx, func() { _ = wire.Close() })
 	scan := bufio.NewScanner(wire)
 	scan.Buffer(make([]byte, 4096), maxFrame)
@@ -100,15 +107,23 @@ func (b *bridge) authenticate(scan *bufio.Scanner, token string) error {
 }
 
 func (b *bridge) receive(scan *bufio.Scanner) {
-	defer b.cancel()
+	defer close(b.done)
+	defer b.wire.Close() //nolint:errcheck // no more exchanges
 	for scan.Scan() {
 		select {
 		case b.frames <- bytes.Clone(scan.Bytes()):
 		case <-b.ctx.Done():
 			return
 		default:
+			b.cancel()
 			return
 		}
+	}
+	// When our exchange deadline retires the socket, keep HTTP available
+	// so the frame can display the connection error. Peer closure still
+	// ends the panel.
+	if !errors.Is(scan.Err(), os.ErrDeadlineExceeded) {
+		b.cancel()
 	}
 }
 
@@ -166,6 +181,8 @@ func (b *bridge) listUnits(ctx context.Context, format svc.UnitFormat) (conn.Exe
 		return conn.ExecResult{}, ctx.Err()
 	case <-b.ctx.Done():
 		return conn.ExecResult{}, bridgeOffline()
+	case <-b.done:
+		return conn.ExecResult{}, bridgeOffline()
 	}
 	if err := ctx.Err(); err != nil {
 		<-b.slot
@@ -195,7 +212,15 @@ func (b *bridge) listUnits(ctx context.Context, format svc.UnitFormat) (conn.Exe
 }
 
 func (b *bridge) exchangeList(format svc.UnitFormat) (conn.ExecResult, error) {
-	if b.ctx.Err() != nil {
+	select {
+	case <-b.ctx.Done():
+		return conn.ExecResult{}, bridgeOffline()
+	case <-b.done:
+		return conn.ExecResult{}, bridgeOffline()
+	default:
+	}
+	if err := b.wire.SetDeadline(time.Now().Add(listReplyTimeout)); err != nil {
+		b.cancel()
 		return conn.ExecResult{}, bridgeOffline()
 	}
 	request := struct {
@@ -203,13 +228,24 @@ func (b *bridge) exchangeList(format svc.UnitFormat) (conn.ExecResult, error) {
 		Format svc.UnitFormat `json:"format"`
 	}{listUnitsOp, format}
 	if err := json.NewEncoder(b.wire).Encode(request); err != nil {
-		b.cancel()
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			// The read deadline also expires. Keep the slot until the
+			// reader has closed the wire and published the loss.
+			<-b.done
+		} else {
+			b.cancel()
+		}
 		return conn.ExecResult{}, bridgeOffline()
 	}
 	select {
 	case <-b.ctx.Done():
 		return conn.ExecResult{}, bridgeOffline()
+	case <-b.done:
+		return conn.ExecResult{}, bridgeOffline()
 	case frame := <-b.frames:
+		if err := b.wire.SetDeadline(time.Time{}); err != nil {
+			return conn.ExecResult{}, bridgeOffline()
+		}
 		return b.listResult(frame)
 	}
 }
