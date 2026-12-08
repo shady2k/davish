@@ -2,8 +2,6 @@
 package svc
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"regexp"
@@ -18,12 +16,6 @@ import (
 // app is the name commands are recorded under in the audit log.
 const app = "services"
 
-// Runner runs a command on a server and records it in the audit log.
-type Runner interface {
-	Run(ctx context.Context, serverID, app string, cmd shellx.Command) (audit.Result, error)
-	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-}
-
 // Unit is one row of systemctl list-units.
 type Unit struct {
 	Name        string `json:"name"`
@@ -35,12 +27,12 @@ type Unit struct {
 
 // Service talks to systemd on each server.
 type Service struct {
-	run  Runner
+	run  audit.CommandRunner
 	root Root
 }
 
 // New creates the service.
-func New(run Runner) *Service {
+func New(run audit.CommandRunner) *Service {
 	return &Service{run: run}
 }
 
@@ -66,31 +58,70 @@ func (s *Service) asRoot(ctx context.Context, serverID, line string, refused err
 	return checkExit(res)
 }
 
-// List returns the server's service units sorted by name. It asks for JSON
-// (systemd 245+) and falls back to the plain table on older systems.
+// UnitFormat identifies one of the supported systemctl list-units formats.
+type UnitFormat string
+
+// The formats accepted by the service listing operation.
+const (
+	UnitsJSON  UnitFormat = "json"
+	UnitsPlain UnitFormat = "plain"
+)
+
+// List returns the server's service units sorted by name.
 func (s *Service) List(ctx context.Context, serverID string) ([]Unit, error) {
-	base := []string{"list-units", "--type=service", "--all", "--no-pager"}
-	res, err := s.run.Run(ctx, serverID, app, shellx.Cmd("systemctl", append(base, "--output=json")...))
+	return listUnits(ctx, func(ctx context.Context, format UnitFormat) (audit.Result, error) {
+		return s.run.Run(ctx, serverID, app, ListCommand(format))
+	})
+}
+
+// ListCommand builds one of the fixed read-only systemctl commands.
+func ListCommand(format UnitFormat) shellx.Command {
+	args := []string{"list-units", "--type=service", "--all", "--no-pager"}
+	if format == UnitsJSON {
+		args = append(args, "--output=json")
+	} else {
+		args = append(args, "--plain", "--no-legend")
+	}
+	return shellx.Cmd("systemctl", args...)
+}
+
+// listUnits asks for JSON (systemd 245+) and falls back to a plain table on older systems.
+func listUnits(ctx context.Context, read func(context.Context, UnitFormat) (audit.Result, error)) ([]Unit, error) {
+	res, err := read(ctx, UnitsJSON)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkExit(res); err != nil {
+	if err := checkListExit(res); err != nil {
 		return nil, err
 	}
 	units, err := parseJSON(res.Stdout)
 	if err != nil {
 		// Before 245, --output only applied to journal lines and the
 		// table was printed anyway.
-		res, err = s.run.Run(ctx, serverID, app, shellx.Cmd("systemctl", append(base, "--plain", "--no-legend")...))
+		res, err = read(ctx, UnitsPlain)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkExit(res); err != nil {
+		if err := checkListExit(res); err != nil {
 			return nil, err
 		}
 		units = parsePlain(res.Stdout)
 	}
 	return tidy(units), nil
+}
+
+// checkListExit identifies machines without a running systemd manager.
+func checkListExit(res audit.Result) error {
+	if res.Exit != 0 {
+		stderr := string(res.Stderr)
+		if strings.Contains(stderr, "has not been booted with systemd") ||
+			strings.Contains(stderr, "Failed to connect to bus: No such file or directory") ||
+			strings.Contains(stderr, "Failed to connect to bus: Host is down") ||
+			strings.Contains(stderr, "Failed to connect to bus: No medium found") {
+			return apperr.New(apperr.PlatformUnsupported, "systemd is not running on this host")
+		}
+	}
+	return checkExit(res)
 }
 
 func parseJSON(out []byte) ([]Unit, error) {
@@ -115,9 +146,8 @@ func parseJSON(out []byte) ([]Unit, error) {
 // description is the rest of the line.
 func parsePlain(out []byte) []Unit {
 	var units []Unit
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
+	for raw := range strings.SplitSeq(string(out), "\n") {
+		line := strings.TrimSpace(raw)
 		// Without --plain, failed units are marked with a bullet.
 		line = strings.TrimSpace(strings.TrimPrefix(line, "●"))
 		f := strings.Fields(line)

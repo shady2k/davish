@@ -14,6 +14,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/events"
 	"davish/internal/shellx"
 	"davish/internal/sudo"
@@ -154,7 +155,7 @@ func (s *Service) start(ctx context.Context, serverID string, src Source, asRoot
 	}
 	// Under sh with the PATH every other command gets: docker can live
 	// where sshd's PATH does not reach (#344).
-	if err := sess.Start(audit.RemoteLine(line)); err != nil {
+	if err := sess.Start(conn.RemoteLine(line)); err != nil {
 		sess.Close() //nolint:errcheck,gosec // failed to start
 		return Started{}, apperr.Wrap(apperr.ConnNotConnected, "cannot start the command", err)
 	}
