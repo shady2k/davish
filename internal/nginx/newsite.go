@@ -12,6 +12,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -131,18 +132,22 @@ func RenderSite(n NewSite) (string, error) {
 
 // Options looks at how the server keeps its sites and which php-fpm
 // sockets it has.
-func (s *Service) Options(_ context.Context, serverID string) (SiteOptions, error) {
-	sc, err := s.conns.SFTP(serverID)
+func (s *Service) Options(ctx context.Context, serverID string) (SiteOptions, error) {
+	sc, err := conn.FilesFor(s.conns, serverID)
 	if err != nil {
 		return SiteOptions{}, err
 	}
 	o := SiteOptions{PHPSockets: []string{}}
-	if _, err := sc.Stat(DirAvailable); err != nil {
+	if _, err := sc.Stat(ctx, DirAvailable); err != nil {
 		o.ConfD = true
 	}
 	for _, pattern := range []string{"/run/php/*.sock", "/var/run/php/*.sock", "/run/php-fpm/*.sock"} {
-		matches, _ := sc.Glob(pattern)
-		for _, m := range matches {
+		entries, _ := sc.List(ctx, path.Dir(pattern))
+		for _, entry := range entries {
+			m := entry.Path
+			if ok, _ := path.Match(pattern, m); !ok {
+				continue
+			}
 			if !slices.Contains(o.PHPSockets, m) && !slices.Contains(o.PHPSockets, strings.Replace(m, "/var/run/", "/run/", 1)) {
 				o.PHPSockets = append(o.PHPSockets, m)
 			}
@@ -162,12 +167,12 @@ func (s *Service) PlanCreate(ctx context.Context, serverID string, n NewSite, co
 	if err != nil {
 		return CreatePlan{}, err
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := conn.FilesFor(s.conns, serverID)
 	if err != nil {
 		return CreatePlan{}, err
 	}
 	p := planCreate(n, config, opts.ConfD)
-	if _, err := sc.Stat(p.Path); err == nil {
+	if _, err := sc.Stat(ctx, p.Path); err == nil {
 		return CreatePlan{}, apperr.New(apperr.FSExists, "a site with this name exists")
 	}
 	return p, nil

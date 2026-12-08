@@ -21,7 +21,7 @@ import (
 
 // Conns hands out a server's shared SFTP client.
 type Conns interface {
-	SFTP(serverID string) (*sftp.Client, error)
+	StreamSFTP(serverID string) (*sftp.Client, error)
 }
 
 // Emitter pushes events to the frontend.

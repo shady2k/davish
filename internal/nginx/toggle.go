@@ -8,6 +8,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -30,19 +31,19 @@ func CheckName(name string) error {
 // PlanToggle describes turning the site name in sites-available on (a
 // link in sites-enabled) or off (removing that link). Only a link is ever
 // removed, never a file.
-func (s *Service) PlanToggle(_ context.Context, serverID, name string, enable bool) (TogglePlan, error) {
+func (s *Service) PlanToggle(ctx context.Context, serverID, name string, enable bool) (TogglePlan, error) {
 	if err := CheckName(name); err != nil {
 		return TogglePlan{}, err
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := conn.FilesFor(s.conns, serverID)
 	if err != nil {
 		return TogglePlan{}, err
 	}
 	avail, link := path.Join(DirAvailable, name), path.Join(DirEnabled, name)
-	if _, err := sc.Stat(avail); err != nil {
+	if _, err := sc.Stat(ctx, avail); err != nil {
 		return TogglePlan{}, apperr.New(apperr.NotFound, "no such site in sites-available")
 	}
-	fi, lerr := sc.Lstat(link)
+	fi, lerr := sc.Stat(ctx, link)
 	var cmd shellx.Command
 	switch {
 	case enable && lerr == nil:
@@ -51,7 +52,7 @@ func (s *Service) PlanToggle(_ context.Context, serverID, name string, enable bo
 		cmd = shellx.Cmd("ln", "-s", "--", avail, link)
 	case lerr != nil:
 		return TogglePlan{}, apperr.New(apperr.NotFound, "the site is not enabled")
-	case fi.Mode()&os.ModeSymlink == 0:
+	case fi.Mode&os.ModeSymlink == 0:
 		return TogglePlan{}, apperr.New(apperr.InvalidInput, "sites-enabled holds a file, not a link")
 	default:
 		cmd = shellx.Cmd("rm", "--", link)

@@ -162,48 +162,54 @@ func (b *bridge) Exec(ctx context.Context, req conn.ExecRequest) (conn.ExecResul
 func (b *bridge) listUnits(ctx context.Context, format svc.UnitFormat) (conn.ExecResult, error) {
 	select {
 	case b.slot <- struct{}{}:
-		defer func() { <-b.slot }()
 	case <-ctx.Done():
 		return conn.ExecResult{}, ctx.Err()
 	case <-b.ctx.Done():
-		if err := ctx.Err(); err != nil {
-			return conn.ExecResult{}, err
-		}
 		return conn.ExecResult{}, bridgeOffline()
 	}
 	if err := ctx.Err(); err != nil {
+		<-b.slot
 		return conn.ExecResult{}, err
 	}
+	type reply struct {
+		result conn.ExecResult
+		err    error
+	}
+	result := make(chan reply, 1)
+	// Keep the slot until the reply has been consumed, even when its HTTP
+	// request has ended. The next caller cannot see the late frame.
+	go func() {
+		defer func() { <-b.slot }()
+		res, err := b.exchangeList(format)
+		result <- reply{res, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return conn.ExecResult{}, ctx.Err()
+	case r := <-result:
+		if err := ctx.Err(); err != nil {
+			return conn.ExecResult{}, err
+		}
+		return r.result, r.err
+	}
+}
+
+func (b *bridge) exchangeList(format svc.UnitFormat) (conn.ExecResult, error) {
 	if b.ctx.Err() != nil {
 		return conn.ExecResult{}, bridgeOffline()
 	}
-	// An abandoned in-flight operation closes the socket. A late reply
-	// cannot be mistaken for the result of a subsequent call.
-	stop := context.AfterFunc(ctx, b.cancel)
-	defer stop()
 	request := struct {
 		Op     string         `json:"op"`
 		Format svc.UnitFormat `json:"format"`
 	}{listUnitsOp, format}
 	if err := json.NewEncoder(b.wire).Encode(request); err != nil {
 		b.cancel()
-		if ctx.Err() != nil {
-			return conn.ExecResult{}, ctx.Err()
-		}
 		return conn.ExecResult{}, bridgeOffline()
 	}
 	select {
-	case <-ctx.Done():
-		return conn.ExecResult{}, ctx.Err()
 	case <-b.ctx.Done():
-		if err := ctx.Err(); err != nil {
-			return conn.ExecResult{}, err
-		}
 		return conn.ExecResult{}, bridgeOffline()
 	case frame := <-b.frames:
-		if err := ctx.Err(); err != nil {
-			return conn.ExecResult{}, err
-		}
 		return b.listResult(frame)
 	}
 }

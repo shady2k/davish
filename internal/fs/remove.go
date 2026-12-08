@@ -26,14 +26,14 @@ type RemovePlan struct {
 
 // PlanRemove describes how p would be deleted. Remove only runs the
 // command the user saw, so the plan must be shown first.
-func (s *Service) PlanRemove(_ context.Context, serverID, p string) (RemovePlan, error) {
+func (s *Service) PlanRemove(ctx context.Context, serverID, p string) (RemovePlan, error) {
 	if err := CheckPath(p); err != nil {
 		return RemovePlan{}, err
 	}
 	if p == "/" {
 		return RemovePlan{}, apperr.New(apperr.InvalidInput, "cannot remove the root directory")
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := s.filesystem(ctx, serverID)
 	if err != nil {
 		return RemovePlan{}, err
 	}

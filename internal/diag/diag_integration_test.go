@@ -41,7 +41,7 @@ func TestHungShellIsReported(t *testing.T) {
 	}
 
 	// sftp goes through the same shell: it must give up too.
-	if _, err := m.SFTP(id); !errors.As(err, &ae) || ae.Code != apperr.CmdTimeout {
+	if _, err := m.StreamSFTP(id); !errors.As(err, &ae) || ae.Code != apperr.CmdTimeout {
 		t.Errorf("sftp: %v; want CMD_TIMEOUT", err)
 	}
 

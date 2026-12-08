@@ -6,10 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pkg/sftp"
-
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -244,8 +243,10 @@ func (f *fakeRoot) Run(_ context.Context, _, _, line string, _ []byte) (audit.Re
 
 type noConns struct{}
 
-func (noConns) SFTP(string) (*sftp.Client, error) {
-	return nil, apperr.New(apperr.ConnNotConnected, "not connected")
+func (noConns) Transport(string) conn.Transport { return noConns{} }
+func (noConns) SFTP() conn.FileOps              { return nil }
+func (noConns) Exec(context.Context, conn.ExecRequest) (conn.ExecResult, error) {
+	return conn.ExecResult{}, conn.ErrUnsupported
 }
 
 type engine string

@@ -225,7 +225,7 @@ func systemFiles(ctx context.Context, sc conn.FileOps) ([]string, error) {
 const maxCrontabBytes = 1 << 20
 
 func readFile(ctx context.Context, sc conn.FileOps, path string) (string, error) {
-	file, err := sc.Read(ctx, path, &conn.ByteRange{Length: maxCrontabBytes + 1})
+	file, err := sc.Read(ctx, path, conn.ReadOptions{Range: &conn.ByteRange{Length: maxCrontabBytes + 1}})
 	if err != nil {
 		return "", err
 	}

@@ -33,20 +33,6 @@ func (t *sshTransport) Exec(ctx context.Context, req ExecRequest) (ExecResult, e
 	return run(ctx, client, RemoteLine(line), req.Stdin)
 }
 
-// Drain a full stream even after the limit, so the SSH channel can finish.
-type outputBuffer struct {
-	data      bytes.Buffer
-	truncated bool
-}
-
-func (b *outputBuffer) Write(p []byte) (int, error) {
-	const limit = 16 << 20
-	n := min(len(p), limit-b.data.Len())
-	_, _ = b.data.Write(p[:n])
-	b.truncated = b.truncated || n != len(p)
-	return len(p), nil
-}
-
 // RemoteLine is the command line sent to sshd for line, a line written for
 // sh. sshd hands it to the user's login shell, which may be zsh (no word
 // splitting of $vars) or fish (other syntax altogether), so it runs under
@@ -122,18 +108,20 @@ func run(ctx context.Context, client *ssh.Client, line string, stdin []byte) (Ex
 		sess = s
 		mu.Unlock()
 		defer s.Close() //nolint:errcheck // closed either way
-		var stdout, stderr outputBuffer
+		var stdout, stderr bytes.Buffer
 		if stdin != nil {
 			s.Stdin = bytes.NewReader(stdin)
 		}
 		s.Stdout = &stdout
 		s.Stderr = &stderr
-		err = s.Run(line)
-		res := ExecResult{Stdout: stdout.data.Bytes(), Stderr: stderr.data.Bytes()}
+		if err := s.Start(line); err != nil {
+			done <- outcome{err: startExecError(line, err)}
+			return
+		}
+		err = s.Wait()
+		res := ExecResult{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
 		var exit *ssh.ExitError
 		switch {
-		case stdout.truncated || stderr.truncated:
-			done <- outcome{err: ErrTruncated}
 		case err == nil:
 			done <- outcome{res: res}
 		case errors.As(err, &exit):
@@ -179,4 +167,14 @@ func openSessionError(err error) error {
 		}
 	}
 	return apperr.Wrap(apperr.ConnNotConnected, "cannot open a session", err)
+}
+
+// x/crypto/ssh's Session.Start turns SSH_MSG_CHANNEL_FAILURE into an
+// untyped error using the command text. The other Start errors are channel
+// errors here, since each command gets a newly opened session.
+func startExecError(line string, err error) error {
+	if err.Error() == "ssh: command "+line+" failed" {
+		return apperr.New(apperr.FSPermissionDenied, "the server refused to execute the command")
+	}
+	return apperr.Wrap(apperr.ConnNotConnected, "could not start the command", err)
 }

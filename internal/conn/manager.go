@@ -252,9 +252,14 @@ func (m *Manager) Client(id string) (*ssh.Client, error) {
 	return nil, apperr.New(apperr.ConnNotConnected, "server is not connected")
 }
 
-// SFTP returns the server's shared SFTP client, opening it on first use.
+// StreamSFTP supplies the shared SFTP client to media and transfer streams.
+func (m *Manager) StreamSFTP(id string) (*sftp.Client, error) {
+	return m.sftpClient(id)
+}
+
+// sftpClient returns the server's shared SFTP client, opening it on first use.
 // A reconnect replaces the SSH client, and the next call opens a new one.
-func (m *Manager) SFTP(id string) (*sftp.Client, error) {
+func (m *Manager) sftpClient(id string) (*sftp.Client, error) {
 	m.mu.Lock()
 	l, ok := m.conns[id]
 	if !ok || l.client == nil || l.state != StateConnected {

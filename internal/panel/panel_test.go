@@ -125,7 +125,7 @@ func TestReadOnlyWire(t *testing.T) {
 }
 
 func TestInterruptedList(t *testing.T) {
-	for _, name := range []string{"disconnected", "cancelled", "truncated", "invalid"} {
+	for _, name := range []string{"disconnected", "cancelled", "deadline", "denied", "truncated", "invalid"} {
 		t.Run(name, func(t *testing.T) {
 			b, peer := servePeer(t, bridgeVersion)
 			defer peer.Close() //nolint:errcheck // test socket
@@ -137,10 +137,13 @@ func TestInterruptedList(t *testing.T) {
 				_ = peer.Close()
 			case "cancelled":
 				cancel()
+				b.cancel()
 				var buf [1]byte
 				if _, err := peer.Read(buf[:]); !errors.Is(err, io.EOF) {
 					t.Fatalf("launcher did not observe cancellation: %v", err)
 				}
+			case "deadline", "denied":
+				_, _ = io.WriteString(peer, `{"op":"systemd.list-units","error":"`+name+`"}`+"\n")
 			case "truncated":
 				_, _ = io.WriteString(peer, `{"op":"systemd.list-units","error":"truncated"}`+"\n")
 			case "invalid":
@@ -156,6 +159,14 @@ func TestInterruptedList(t *testing.T) {
 			case "cancelled":
 				if !errors.Is(err, context.Canceled) {
 					t.Fatalf("cancellation error = %v", err)
+				}
+			case "deadline":
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("deadline error = %v", err)
+				}
+			case "denied":
+				if !errors.As(err, &app) || app.Code != apperr.FSPermissionDenied {
+					t.Fatalf("denied error = %v", err)
 				}
 			case "truncated":
 				if !errors.Is(err, conn.ErrTruncated) {

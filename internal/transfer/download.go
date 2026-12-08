@@ -20,7 +20,7 @@ import (
 // folder. Existing local files are never replaced: a taken name gets the
 // next free "name (n)".
 func (s *Service) Download(_ context.Context, serverID string, paths []string) ([]Job, error) {
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := s.conns.StreamSFTP(serverID)
 	if err != nil {
 		return nil, err
 	}

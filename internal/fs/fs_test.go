@@ -95,18 +95,6 @@ func TestRemoveCommand(t *testing.T) {
 	}
 }
 
-func TestTmpName(t *testing.T) {
-	if got := tmpName("/etc/nginx/nginx.conf"); got != "/etc/nginx/.nginx.conf.davish-tmp" {
-		t.Errorf("tmpName = %q", got)
-	}
-}
-
-func TestFileMode(t *testing.T) {
-	if got := fileMode(sIFREG | sISUID | sISGID | sISVTX | 0o755); got != os.ModeSetuid|os.ModeSetgid|os.ModeSticky|0o755 {
-		t.Errorf("fileMode = %v", got)
-	}
-}
-
 func TestMapErr(t *testing.T) {
 	tests := []struct {
 		err  error

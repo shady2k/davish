@@ -17,6 +17,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -75,7 +76,7 @@ func (s *Service) read(ctx context.Context, serverID string, cmd shellx.Command,
 type Service struct {
 	run   Runner
 	root  Root
-	conns Conns
+	conns conn.TransportSource
 
 	// mu guards avail and chosen: each server's runtimes, once asked, and
 	// the one the user picked when it has both (ADR 0039).

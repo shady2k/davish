@@ -44,7 +44,7 @@ func (s *Service) PlanUpload(_ context.Context, serverID, dir string, locals []s
 	if err := fs.CheckPath(dir); err != nil {
 		return nil, err
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := s.conns.StreamSFTP(serverID)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func (s *Service) Upload(_ context.Context, serverID, dir string, reqs []UploadR
 	if err := fs.CheckPath(dir); err != nil {
 		return nil, err
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := s.conns.StreamSFTP(serverID)
 	if err != nil {
 		return nil, err
 	}

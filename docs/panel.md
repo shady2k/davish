@@ -2,7 +2,8 @@
 
 Launch `davish panel --host LABEL --module services --origin ORIGIN` from an
 application that already owns the host connection. `LABEL` is displayed in the
-frame. The launcher selects the host and retains authority over it. The frame
+frame. The launcher selects the host and retains authority over it. See the [transport decision](decisions/host-transport-capabilities.md)
+for the supported capabilities. The frame
 mounts Davish's Services module with its read-only list, filters and search.
 
 Use one serialized embedding origin, such as `https://shell.example:8443`.
@@ -68,3 +69,8 @@ or an unavailable manager appears as an error in the module.
 There is one in-flight operation per socket. The launcher must close the socket
 on frame close or connection revocation and cancel its pending operation when
 the socket closes. This ends the child and cancels its HTTP handlers.
+
+An HTTP request can time out while its host operation is still in flight.
+The page displays the timeout and stays open. A refresh waits for the old
+reply to be discarded before sending another operation. It has its own
+deadline, including any time spent waiting for the previous reply.

@@ -50,7 +50,7 @@ var (
 type FileOps interface {
 	Stat(ctx context.Context, path string) (FileInfo, error)
 	List(ctx context.Context, dir string) ([]FileInfo, error)
-	Read(ctx context.Context, path string, span *ByteRange) (ReadResult, error)
+	Read(ctx context.Context, path string, options ReadOptions) (ReadResult, error)
 	Write(ctx context.Context, path string, data []byte, expect FileVersion) (FileInfo, error)
 }
 
@@ -65,11 +65,33 @@ type FileInfo struct {
 	Path, Name, LinkTarget string
 	Mode                   fs.FileMode
 	Version                FileVersion
+	POSIX                  *POSIXAttrs
 }
 
 // ByteRange selects at most Length bytes from Offset. A nil range reads the
 // whole file, subject to the provider's size limit.
 type ByteRange struct{ Offset, Length int64 }
+
+// POSIXAttrs carries the host's raw mode and owner when available.
+type POSIXAttrs struct{ Mode, UID, GID uint32 }
+
+// ReadOptions describes a buffered read. Metadata requests attributes from the
+// opened file, and RegularOnly rejects devices and directories before opening.
+type ReadOptions struct {
+	Range       *ByteRange
+	Metadata    bool
+	RegularOnly bool
+}
+
+// FilesFor returns the selected host's file capability.
+func FilesFor(source TransportSource, id string) (FileOps, error) {
+	if source != nil {
+		if ops := source.Transport(id).SFTP(); ops != nil {
+			return ops, nil
+		}
+	}
+	return nil, ErrUnsupported
+}
 
 // ReadResult carries data and attributes from the same open file.
 type ReadResult struct {

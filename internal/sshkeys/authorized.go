@@ -9,27 +9,26 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"os"
 	"path"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
 // app is the name commands are recorded under in the audit log.
 const app = "keys"
 
-// Conns hands out a server's SFTP client and the keys Davish logs in with.
+// Conns provides the key files and the keys Davish logs in with.
 type Conns interface {
-	SFTP(serverID string) (*sftp.Client, error)
+	conn.TransportSource
 	LoginKeys(ctx context.Context, serverID string) ([]string, error)
 }
 
@@ -75,17 +74,17 @@ const maxKeysFile = 1 << 20
 // Authorized lists ~/.ssh/authorized_keys of the user Davish logs in as.
 // A missing file is an empty list.
 func (s *Service) Authorized(ctx context.Context, serverID string) (Authorized, error) {
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := conn.FilesFor(s.conns, serverID)
 	if err != nil {
 		return Authorized{}, err
 	}
-	home, err := sc.Getwd()
+	home, err := sc.Stat(ctx, ".")
 	if err != nil {
 		return Authorized{}, apperr.Wrap(apperr.Internal, "cannot find the home folder", err)
 	}
-	p := path.Join(home, ".ssh", "authorized_keys")
+	p := path.Join(home.Path, ".ssh", "authorized_keys")
 	out := Authorized{Path: p, Keys: []AuthorizedKey{}}
-	data, err := readSmall(sc, p)
+	data, err := readSmall(ctx, sc, p)
 	if errors.Is(err, os.ErrNotExist) {
 		return out, nil
 	}
@@ -279,11 +278,13 @@ func (s *Service) shell(ctx context.Context, serverID, command string) error {
 	return apperr.New(apperr.CmdFailed, "command failed")
 }
 
-func readSmall(sc *sftp.Client, p string) ([]byte, error) {
-	f, err := sc.Open(p)
+func readSmall(ctx context.Context, files conn.FileOps, p string) ([]byte, error) {
+	read, err := files.Read(ctx, p, conn.ReadOptions{Range: &conn.ByteRange{Length: maxKeysFile + 1}})
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close() //nolint:errcheck // read only
-	return io.ReadAll(io.LimitReader(f, maxKeysFile))
+	if len(read.Data) > maxKeysFile {
+		return nil, conn.ErrTruncated
+	}
+	return read.Data, nil
 }

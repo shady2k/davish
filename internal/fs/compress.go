@@ -7,9 +7,8 @@ import (
 	"path"
 	"strconv"
 
-	"github.com/pkg/sftp"
-
 	"davish/internal/apperr"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -32,14 +31,14 @@ type CompressPlan struct {
 }
 
 // PlanCompress describes how p would be archived as format.
-func (s *Service) PlanCompress(_ context.Context, serverID, p, format string) (CompressPlan, error) {
+func (s *Service) PlanCompress(ctx context.Context, serverID, p, format string) (CompressPlan, error) {
 	if err := CheckPath(p); err != nil {
 		return CompressPlan{}, err
 	}
 	if p == "/" {
 		return CompressPlan{}, apperr.New(apperr.InvalidInput, "cannot archive the root directory")
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := s.filesystem(ctx, serverID)
 	if err != nil {
 		return CompressPlan{}, err
 	}
@@ -76,7 +75,7 @@ func compressCommand(format, out, name string) (shellx.Command, error) {
 }
 
 // freeArchiveName returns "name.ext", or "name (n).ext" when taken.
-func freeArchiveName(sc *sftp.Client, dir, name, format string) (string, error) {
+func freeArchiveName(sc conn.Filesystem, dir, name, format string) (string, error) {
 	for n := 0; n < 1000; n++ {
 		candidate := name
 		if n > 0 {
@@ -108,7 +107,7 @@ func (s *Service) Compress(ctx context.Context, serverID, p, format, command str
 	s.log.Info("compress", "server", serverID, "app", "files", "op", "compress")
 	if err := s.shell(ctx, serverID, command); err != nil {
 		// Do not leave a half-written archive behind.
-		if sc, serr := s.conns.SFTP(serverID); serr == nil {
+		if sc, serr := s.filesystem(ctx, serverID); serr == nil {
 			sc.Remove(plan.Output) //nolint:errcheck,gosec // best effort cleanup
 		}
 		return CompressPlan{}, err

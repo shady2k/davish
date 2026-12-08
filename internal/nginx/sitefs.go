@@ -1,12 +1,13 @@
 package nginx
 
 import (
+	"context"
 	"os"
 	"path"
 	"sort"
 	"strings"
 
-	"github.com/pkg/sftp"
+	"davish/internal/conn"
 )
 
 // siteFS is where List reads sites from: the server over SFTP, or a copy
@@ -20,22 +21,28 @@ type siteFS interface {
 	read(p string) (string, error)
 }
 
-// sftpFS reads the server itself.
-type sftpFS struct{ sc *sftp.Client }
+// hostFS reads the selected host.
+type hostFS struct {
+	ctx context.Context
+	sc  conn.FileOps
+}
 
-func (f sftpFS) names(dir string) []string { return dirNames(f.sc, dir) }
+func (f hostFS) names(dir string) []string { return dirNames(f.ctx, f.sc, dir) }
 
-func (f sftpFS) isLink(p string) (bool, error) {
-	fi, err := f.sc.Lstat(p)
+func (f hostFS) isLink(p string) (bool, error) {
+	fi, err := f.sc.Stat(f.ctx, p)
 	if err != nil {
 		return false, err
 	}
-	return fi.Mode()&os.ModeSymlink != 0, nil
+	return fi.Mode&os.ModeSymlink != 0, nil
 }
 
-func (f sftpFS) readLink(p string) (string, error) { return f.sc.ReadLink(p) }
+func (f hostFS) readLink(p string) (string, error) {
+	fi, err := f.sc.Stat(f.ctx, p)
+	return fi.LinkTarget, err
+}
 
-func (f sftpFS) read(p string) (string, error) { return readFile(f.sc, p) }
+func (f hostFS) read(p string) (string, error) { return readFile(f.ctx, f.sc, p) }
 
 // listSites returns the sites of sites-available, sites-enabled and
 // conf.d, sorted by name, read but without their certificates.

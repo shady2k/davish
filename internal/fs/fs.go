@@ -13,16 +13,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/pkg/sftp"
-
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 )
-
-// Conns hands out a server's shared SFTP client.
-type Conns interface {
-	SFTP(serverID string) (*sftp.Client, error)
-}
 
 // Runner runs a shellx-built command line on a server and records it in
 // the audit log.
@@ -70,7 +64,7 @@ type File struct {
 // Service runs file operations over each server's SFTP client, and the
 // few that need a shell (delete, archive, access check) through run.
 type Service struct {
-	conns Conns
+	conns conn.TransportSource
 	run   Runner
 	root  Root
 	log   *slog.Logger
@@ -82,14 +76,14 @@ type Service struct {
 }
 
 // New creates the service.
-func New(conns Conns, run Runner, log *slog.Logger) *Service {
+func New(conns conn.TransportSource, run Runner, log *slog.Logger) *Service {
 	return &Service{conns: conns, run: run, log: log}
 }
 
 // Home returns the directory the SFTP session starts in, normally the
 // user's home.
-func (s *Service) Home(_ context.Context, serverID string) (string, error) {
-	sc, err := s.conns.SFTP(serverID)
+func (s *Service) Home(ctx context.Context, serverID string) (string, error) {
+	sc, err := s.filesystem(ctx, serverID)
 	if err != nil {
 		return "", err
 	}
@@ -109,7 +103,7 @@ func (s *Service) List(ctx context.Context, serverID, dir string) ([]Entry, erro
 	if err := CheckPath(dir); err != nil {
 		return nil, err
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := s.filesystem(ctx, serverID)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +127,7 @@ func (s *Service) List(ctx context.Context, serverID, dir string) ([]Entry, erro
 
 // resolveLinks fills Target and Dir of the entries at idx. Broken links
 // keep Dir false.
-func resolveLinks(ctx context.Context, sc *sftp.Client, out []Entry, idx []int) {
+func resolveLinks(ctx context.Context, sc conn.Filesystem, out []Entry, idx []int) {
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	for range min(linkWorkers, len(idx)) {
@@ -160,18 +154,18 @@ func resolveLinks(ctx context.Context, sc *sftp.Client, out []Entry, idx []int) 
 }
 
 // Stat describes p without following a final link.
-func (s *Service) Stat(_ context.Context, serverID, p string) (Entry, error) {
+func (s *Service) Stat(ctx context.Context, serverID, p string) (Entry, error) {
 	if err := CheckPath(p); err != nil {
 		return Entry{}, err
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := s.filesystem(ctx, serverID)
 	if err != nil {
 		return Entry{}, err
 	}
 	return stat(sc, p)
 }
 
-func stat(sc *sftp.Client, p string) (Entry, error) {
+func stat(sc conn.Filesystem, p string) (Entry, error) {
 	fi, err := sc.Lstat(p)
 	if err != nil {
 		return Entry{}, mapErr("stat", err)
@@ -192,42 +186,26 @@ func (s *Service) Read(ctx context.Context, serverID, p string) (File, error) {
 	if err := CheckPath(p); err != nil {
 		return File{}, err
 	}
-	sc, err := s.conns.SFTP(serverID)
+	files, err := conn.FilesFor(s.conns, serverID)
 	if err != nil {
 		return File{}, err
 	}
-	f, err := sc.Open(p)
+	read, err := files.Read(ctx, p, conn.ReadOptions{Range: &conn.ByteRange{Length: MaxRead + 1}, Metadata: true})
 	if err != nil {
 		return File{}, mapErr("read", err)
 	}
-	defer f.Close() //nolint:errcheck // read only
-	fi, err := f.Stat()
-	if err != nil {
-		return File{}, mapErr("read", err)
-	}
-	if fi.IsDir() {
-		return File{}, apperr.New(apperr.InvalidInput, "path is a directory")
-	}
-	if fi.Size() > MaxRead {
+	if read.Info.Version.Size > MaxRead || len(read.Data) > MaxRead {
 		return File{}, apperr.New(apperr.FSTooLarge, "file is too large to open")
 	}
-	// The size can grow while reading; never hold more than MaxRead.
-	data, err := io.ReadAll(io.LimitReader(ctxReader{ctx, f}, MaxRead+1))
-	if err != nil {
-		return File{}, mapErr("read", err)
-	}
-	if len(data) > MaxRead {
-		return File{}, apperr.New(apperr.FSTooLarge, "file is too large to open")
-	}
-	return File{Entry: toEntry(p, fi), Data: data}, nil
+	return File{Entry: entryFromTransport(read.Info), Data: read.Data}, nil
 }
 
 // Mkdir creates the directory p; its parent must exist.
-func (s *Service) Mkdir(_ context.Context, serverID, p string) error {
+func (s *Service) Mkdir(ctx context.Context, serverID, p string) error {
 	if err := CheckPath(p); err != nil {
 		return err
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := s.filesystem(ctx, serverID)
 	if err != nil {
 		return err
 	}
@@ -242,11 +220,11 @@ func (s *Service) Mkdir(_ context.Context, serverID, p string) error {
 
 // Create makes the empty file p. It never replaces anything: O_EXCL also
 // covers a file that appears after the check.
-func (s *Service) Create(_ context.Context, serverID, p string) error {
+func (s *Service) Create(ctx context.Context, serverID, p string) error {
 	if err := CheckPath(p); err != nil {
 		return err
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := s.filesystem(ctx, serverID)
 	if err != nil {
 		return err
 	}
@@ -261,7 +239,7 @@ func (s *Service) Create(_ context.Context, serverID, p string) error {
 }
 
 // Rename moves from to to. It never replaces an existing to.
-func (s *Service) Rename(_ context.Context, serverID, from, to string) error {
+func (s *Service) Rename(ctx context.Context, serverID, from, to string) error {
 	if err := CheckPath(from); err != nil {
 		return err
 	}
@@ -271,7 +249,7 @@ func (s *Service) Rename(_ context.Context, serverID, from, to string) error {
 	if from == "/" || from == to {
 		return apperr.New(apperr.InvalidInput, "cannot rename this path")
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := s.filesystem(ctx, serverID)
 	if err != nil {
 		return err
 	}
@@ -285,7 +263,7 @@ func (s *Service) Rename(_ context.Context, serverID, from, to string) error {
 	return nil
 }
 
-func mustNotExist(sc *sftp.Client, p string) error {
+func mustNotExist(sc conn.Filesystem, p string) error {
 	_, err := sc.Lstat(p)
 	switch {
 	case err == nil:
@@ -318,8 +296,6 @@ func mapErr(op string, err error) error {
 		return apperr.Wrap(apperr.NotFound, op+": no such file or directory", err)
 	case errors.Is(err, os.ErrPermission):
 		return apperr.Wrap(apperr.FSPermissionDenied, op+": permission denied", err)
-	case errors.Is(err, sftp.ErrSSHFxConnectionLost), errors.Is(err, sftp.ErrSSHFxNoConnection):
-		return apperr.Wrap(apperr.ConnNotConnected, op+": connection lost", err)
 	}
 	return apperr.Wrap(apperr.Internal, op+" failed", err)
 }
@@ -338,7 +314,15 @@ func (c ctxReader) Read(p []byte) (int, error) {
 }
 
 // fileStat returns the raw attributes when the server sent them.
-func fileStat(fi iofs.FileInfo) (*sftp.FileStat, bool) {
-	st, ok := fi.Sys().(*sftp.FileStat)
+func fileStat(fi iofs.FileInfo) (*conn.POSIXAttrs, bool) {
+	st, ok := fi.Sys().(*conn.POSIXAttrs)
 	return st, ok && st != nil
+}
+
+func (s *Service) filesystem(ctx context.Context, id string) (conn.Filesystem, error) {
+	files, err := conn.FilesFor(s.conns, id)
+	if err != nil {
+		return nil, err
+	}
+	return conn.OpenFilesystem(ctx, files)
 }

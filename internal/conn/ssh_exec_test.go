@@ -85,14 +85,3 @@ func TestPathSetupFindsContainerStationOnQNAPVolumesOnly(t *testing.T) {
 		t.Errorf("PATH = %q takes programs from a share", got)
 	}
 }
-
-func TestOutputIsBounded(t *testing.T) {
-	var b outputBuffer
-	data := make([]byte, (16<<20)+1)
-	if n, err := b.Write(data); n != len(data) || err != nil {
-		t.Fatalf("sink did not drain output: n = %d, err = %v", n, err)
-	}
-	if !b.truncated || b.data.Len() != 16<<20 {
-		t.Fatalf("truncated = %t, buffered = %d", b.truncated, b.data.Len())
-	}
-}

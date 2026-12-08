@@ -24,11 +24,11 @@ func (s *Service) Copy(_ context.Context, fromServer string, paths []string, toS
 	if err := fs.CheckPath(dir); err != nil {
 		return nil, err
 	}
-	src, err := s.conns.SFTP(fromServer)
+	src, err := s.conns.StreamSFTP(fromServer)
 	if err != nil {
 		return nil, err
 	}
-	dst, err := s.conns.SFTP(toServer)
+	dst, err := s.conns.StreamSFTP(toServer)
 	if err != nil {
 		return nil, err
 	}

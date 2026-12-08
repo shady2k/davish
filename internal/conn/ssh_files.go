@@ -12,23 +12,14 @@ import (
 	"davish/internal/apperr"
 )
 
-// FileWriter is the standalone application's existing version-checked save operation.
-type FileWriter func(ctx context.Context, serverID, path string, data []byte, expect FileVersion) (FileInfo, error)
-
 type sshTransport struct {
 	manager *Manager
 	id      string
-	write   FileWriter
 }
 
 // Transport binds operations to a server in the manager.
 func (m *Manager) Transport(id string) Transport {
-	return m.TransportWithWriter(id, nil)
-}
-
-// TransportWithWriter uses the same save operation as the standalone editor.
-func (m *Manager) TransportWithWriter(id string, write FileWriter) Transport {
-	return &sshTransport{manager: m, id: id, write: write}
+	return &sshTransport{manager: m, id: id}
 }
 
 func (t *sshTransport) SFTP() FileOps { return t }
@@ -68,24 +59,40 @@ func (t *sshTransport) List(ctx context.Context, dir string) ([]FileInfo, error)
 	})
 }
 
-func (t *sshTransport) Read(ctx context.Context, path string, span *ByteRange) (ReadResult, error) {
+func (t *sshTransport) Read(ctx context.Context, path string, opts ReadOptions) (ReadResult, error) {
 	const maxFile = 16 << 20
 	var offset, length int64 = 0, maxFile + 1
-	if span != nil {
+	if span := opts.Range; span != nil {
 		if span.Offset < 0 || span.Length < 0 || span.Length > maxFile || span.Offset > (1<<63-1)-span.Length {
 			return ReadResult{}, apperr.New(apperr.InvalidInput, "invalid file range")
 		}
 		offset, length = span.Offset, span.Length
 	}
 	return fileCall(ctx, t, func(client *sftp.Client) (ReadResult, error) {
+		if opts.RegularOnly {
+			fi, err := client.Stat(path)
+			if err != nil {
+				return ReadResult{}, err
+			}
+			if !fi.Mode().IsRegular() {
+				return ReadResult{}, fs.ErrInvalid
+			}
+		}
 		f, err := client.Open(path)
 		if err != nil {
 			return ReadResult{}, err
 		}
 		defer f.Close() //nolint:errcheck // read only
-		fi, err := f.Stat()
-		if err != nil {
-			return ReadResult{}, err
+		var info FileInfo
+		if opts.Metadata {
+			fi, err := f.Stat()
+			if err != nil {
+				return ReadResult{}, err
+			}
+			if fi.IsDir() {
+				return ReadResult{}, apperr.New(apperr.InvalidInput, "path is a directory")
+			}
+			info = fileInfo(path, fi)
 		}
 		data, err := io.ReadAll(io.NewSectionReader(f, offset, length))
 		if err != nil {
@@ -94,25 +101,31 @@ func (t *sshTransport) Read(ctx context.Context, path string, span *ByteRange) (
 		if len(data) > maxFile {
 			return ReadResult{}, ErrTruncated
 		}
-		return ReadResult{Info: fileInfo(path, fi), Data: data}, nil
+		return ReadResult{Info: info, Data: data}, nil
 	})
 }
 
 func (t *sshTransport) Write(ctx context.Context, path string, data []byte, expect FileVersion) (FileInfo, error) {
-	if err := ctx.Err(); err != nil {
+	f, err := t.openFilesystem(ctx)
+	if err != nil {
 		return FileInfo{}, err
 	}
-	if t.write == nil {
-		return FileInfo{}, ErrUnsupported
-	}
-	return t.write(ctx, t.id, path, data, expect)
+	return f.replace(ctx, path, data, &expect)
 }
 
 func fileInfo(path string, fi fs.FileInfo) FileInfo {
 	return FileInfo{
 		Path: path, Name: fi.Name(), Mode: fi.Mode(),
 		Version: FileVersion{ModTime: fi.ModTime().Unix(), Size: fi.Size()},
+		POSIX:   sftpAttrs(fi),
 	}
+}
+
+func sftpAttrs(fi fs.FileInfo) *POSIXAttrs {
+	if st, ok := fi.Sys().(*sftp.FileStat); ok && st != nil {
+		return &POSIXAttrs{Mode: st.Mode, UID: st.UID, GID: st.GID}
+	}
+	return nil
 }
 
 // The shared SFTP client belongs to the manager. Cancellation returns to the
@@ -128,7 +141,7 @@ func fileCall[T any](ctx context.Context, t *sshTransport, run func(*sftp.Client
 	}
 	done := make(chan result, 1)
 	go func() {
-		client, err := t.manager.SFTP(t.id)
+		client, err := t.manager.sftpClient(t.id)
 		if err != nil {
 			done <- result{err: err}
 			return
@@ -138,15 +151,7 @@ func fileCall[T any](ctx context.Context, t *sshTransport, run func(*sftp.Client
 			return
 		}
 		value, err := run(client)
-		switch {
-		case errors.Is(err, fs.ErrPermission):
-			err = apperr.Wrap(apperr.FSPermissionDenied, "file access denied", err)
-		case sftpCode(err, sftp.ErrSSHFxConnectionLost), sftpCode(err, sftp.ErrSSHFxNoConnection), errors.Is(err, io.EOF), errors.Is(err, io.ErrClosedPipe):
-			err = apperr.Wrap(apperr.ConnNotConnected, "file connection lost", err)
-		case sftpCode(err, sftp.ErrSSHFxOpUnsupported):
-			err = ErrUnsupported
-		}
-		done <- result{value, err}
+		done <- result{value, normalizeFileError(err)}
 	}()
 	select {
 	case <-ctx.Done():
@@ -162,4 +167,17 @@ func fileCall[T any](ctx context.Context, t *sshTransport, run func(*sftp.Client
 func sftpCode(err error, code error) bool {
 	var status *sftp.StatusError
 	return errors.Is(err, code) || (errors.As(err, &status) && errors.Is(status.FxCode(), code))
+}
+
+func normalizeFileError(err error) error {
+	switch {
+	case errors.Is(err, fs.ErrPermission):
+		return apperr.Wrap(apperr.FSPermissionDenied, "file access denied", err)
+	case sftpCode(err, sftp.ErrSSHFxConnectionLost), sftpCode(err, sftp.ErrSSHFxNoConnection), errors.Is(err, io.EOF), errors.Is(err, io.ErrClosedPipe):
+		return apperr.Wrap(apperr.ConnNotConnected, "file connection lost", err)
+	case sftpCode(err, sftp.ErrSSHFxOpUnsupported):
+		return ErrUnsupported
+	default:
+		return err
+	}
 }

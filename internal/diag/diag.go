@@ -5,6 +5,7 @@ package diag
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -14,10 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pkg/sftp"
-
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 )
 
 // app is the name commands are recorded under in the audit log.
@@ -26,11 +26,6 @@ const app = "diag"
 // Runner runs a command on a server and records it in the audit log.
 type Runner interface {
 	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-}
-
-// SFTPSource hands out a server's SFTP client.
-type SFTPSource interface {
-	SFTP(serverID string) (*sftp.Client, error)
 }
 
 // Step is one check, in the order they ran.
@@ -61,13 +56,13 @@ type Report struct {
 
 // Service runs the checks.
 type Service struct {
-	run  Runner
-	sftp SFTPSource
+	run   Runner
+	files conn.TransportSource
 }
 
 // New creates the service.
-func New(run Runner, sftp SFTPSource) *Service {
-	return &Service{run: run, sftp: sftp}
+func New(run Runner, files conn.TransportSource) *Service {
+	return &Service{run: run, files: files}
 }
 
 // Diagnose checks, in order: a bare command, then the tools the apps rely
@@ -115,12 +110,12 @@ func (s *Service) diagnose(ctx context.Context, serverID string) Report {
 		r.Verdict = "shell-hangs"
 		r.Steps[0].OK = false
 		r.Steps[0].Detail = "echo printed something else: " + firstLine(res.Stdout)
-		r.Findings = s.startupFiles(serverID)
+		r.Findings = s.startupFiles(ctx, serverID)
 		return r
 	}
 	if r.Steps[0].Ms > 5000 {
 		r.Verdict = "shell-slow"
-		r.Findings = s.startupFiles(serverID)
+		r.Findings = s.startupFiles(ctx, serverID)
 	}
 
 	// The tools other apps run, each bounded on the server too; 124 is
@@ -175,15 +170,12 @@ var startupFiles = []string{".bashrc", ".bash_profile", ".profile", ".zshenv", "
 // a terminal multiplexer, replacing the shell, waiting for input, a menu.
 var suspicious = regexp.MustCompile(`^\s*[^#]*\b(tmux|screen|byobu|zellij|exec\s+\S*(zsh|fish|bash)|read\s|select\s|fish\b|zsh\b|neofetch|fastfetch|sudo\s)`)
 
-func (s *Service) startupFiles(serverID string) []Finding {
-	if s.sftp == nil {
-		return nil
-	}
-	sc, err := s.sftp.SFTP(serverID)
+func (s *Service) startupFiles(ctx context.Context, serverID string) []Finding {
+	sc, err := conn.FilesFor(s.files, serverID)
 	if err != nil {
 		return nil
 	}
-	home, err := sc.Getwd()
+	home, err := sc.Stat(ctx, ".")
 	if err != nil {
 		return nil
 	}
@@ -191,14 +183,13 @@ func (s *Service) startupFiles(serverID string) []Finding {
 	for _, name := range startupFiles {
 		p := name
 		if !path.IsAbs(p) {
-			p = path.Join(home, name)
+			p = path.Join(home.Path, name)
 		}
-		f, err := sc.Open(p)
+		read, err := sc.Read(ctx, p, conn.ReadOptions{Range: &conn.ByteRange{Length: 256 << 10}})
 		if err != nil {
 			continue
 		}
-		out = append(out, scan(p, io.LimitReader(f, 256<<10))...)
-		f.Close() //nolint:errcheck,gosec // read-only
+		out = append(out, scan(p, bytes.NewReader(read.Data))...)
 	}
 	return out
 }
