@@ -15,8 +15,7 @@ which is what GPL-3.0 asks of us.
 | ------------------------- | ------------------------------------------------------- |
 | `davish-darwin-universal` | the binary, universal (arm64 + x86_64)                  |
 | `davish-linux-amd64`      | the binary                                              |
-| `davish-linux-arm64`      | the binary                                              |
-| `manifest.json`           | the document nocx verifies, naming the three above      |
+| `manifest.json`           | the document nocx verifies, naming the two above        |
 | `manifest.json.sig`       | its detached ML-DSA-65 signature                        |
 
 A bare executable and no archive: nocx's component cache stores exactly one file
@@ -25,7 +24,7 @@ named `davish` per version, so an archive would be a format nocx does not have.
 ## One version, two releases
 
 `panel-v<version>` (for example `panel-v1.16.0-panel.1`) is **immutable**: the
-three executables live there, and the manifest names them by URL under that tag.
+executables live there, and the manifest names them by URL under that tag.
 Republishing them would change bytes a signed manifest already describes, so the
 release script refuses an existing tag.
 
@@ -38,7 +37,7 @@ an immutable tag.
 
 ## How to publish one
 
-1. Tag the commit to release and push the tag. CI builds and checks the three
+1. Tag the commit to release and push the tag. CI builds and checks the two
    executables (`.github/workflows/panel-component.yml`):
 
    ```sh

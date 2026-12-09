@@ -24,12 +24,14 @@ import { join } from 'node:path'
 const PROTOCOL = 'davish-panel-v3'
 const REPOSITORY = 'shady2k/davish'
 
-// The platforms nocx supports for the panel, in the order the manifest lists
-// them. A binary the directory does not carry is a build that did not happen.
+// The platforms nocx ships the panel for, in the order the manifest lists them:
+// a universal macOS binary, which serves both Apple architectures, and the
+// Linux build nocx packages (its AppImage is amd64). A binary the directory
+// does not carry is a build that did not happen, so publishing refuses rather
+// than shipping a channel with a hole in it.
 const TARGETS = [
   { name: 'davish-darwin-universal', os: 'darwin', arch: 'universal' },
   { name: 'davish-linux-amd64', os: 'linux', arch: 'amd64' },
-  { name: 'davish-linux-arm64', os: 'linux', arch: 'arm64' },
 ]
 
 function argument(name) {

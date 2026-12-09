@@ -2,7 +2,7 @@
 # Publishes one Server Panel component release (docs/panel-release.md).
 #
 # Run from a checkout of this repository, after the tagged `panel-component`
-# run has finished and its three artifacts have been downloaded into one
+# run has finished and its two artifacts have been downloaded into one
 # directory:
 #
 #   scripts/panel-release.sh 1.16.0-panel.1 /tmp/panel-artifacts
@@ -12,7 +12,7 @@
 # releases to the repository below.
 #
 # Two releases are published. `panel-v<version>` is immutable and carries the
-# three executables, so the URLs a manifest names can never serve different
+# executables, so the URLs a manifest names can never serve different
 # bytes. `panel-latest` is the moving channel nocx actually reads: it holds only
 # `manifest.json` and `manifest.json.sig`, and the manifest points at the
 # immutable release above. nocx's base URL therefore stays constant while every
@@ -51,7 +51,7 @@ if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
   exit 1
 fi
 gh release create "$tag" \
-  "$dist/davish-darwin-universal" "$dist/davish-linux-amd64" "$dist/davish-linux-arm64" \
+  "$dist/davish-darwin-universal" "$dist/davish-linux-amd64" \
   --repo "$repo" \
   --title "Server Panel component $version" \
   --notes "The Server Panel component, built from $tag. GPL-3.0; the source is this tag. Downloaded and verified by nocx; not part of its MIT package." \
