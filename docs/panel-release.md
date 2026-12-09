@@ -1,0 +1,101 @@
+# Releasing the Server Panel component
+
+nocx draws its Server Panel in a separate process and lets a person download that
+process on first use. The process is this repository's binary, started as
+`davish panel --host … --module … --origin …` ([`docs/panel.md`](panel.md)). This
+document is how one release of it is built, signed and published.
+
+The component is a **separate GPL-3.0 artifact**: it is not part of nocx's MIT
+package, and every release below is built from a public tag in this repository,
+which is what GPL-3.0 asks of us.
+
+## What a release contains
+
+| asset                     | what it is                                              |
+| ------------------------- | ------------------------------------------------------- |
+| `davish-darwin-universal` | the binary, universal (arm64 + x86_64)                  |
+| `davish-linux-amd64`      | the binary                                              |
+| `davish-linux-arm64`      | the binary                                              |
+| `manifest.json`           | the document nocx verifies, naming the three above      |
+| `manifest.json.sig`       | its detached ML-DSA-65 signature                        |
+
+A bare executable and no archive: nocx's component cache stores exactly one file
+named `davish` per version, so an archive would be a format nocx does not have.
+
+## One version, two releases
+
+`panel-v<version>` (for example `panel-v1.16.0-panel.1`) is **immutable**: the
+three executables live there, and the manifest names them by URL under that tag.
+Republishing them would change bytes a signed manifest already describes, so the
+release script refuses an existing tag.
+
+`panel-latest` is the **moving channel**: it carries only `manifest.json` and
+`manifest.json.sig`, and is never marked "latest" — that flag belongs to
+Davish's own application releases. nocx reads
+`https://github.com/shady2k/davish/releases/download/panel-latest/manifest.json`,
+so its configured address never changes, while every artifact URL stays pinned to
+an immutable tag.
+
+## How to publish one
+
+1. Tag the commit to release and push the tag. CI builds and checks the three
+   executables (`.github/workflows/panel-component.yml`):
+
+   ```sh
+   git tag panel-v1.16.0-panel.1
+   git push origin panel-v1.16.0-panel.1
+   ```
+
+2. Download the artifacts of that run into one directory:
+
+   ```sh
+   gh run download --repo shady2k/davish --dir /tmp/panel-artifacts \
+     "$(gh run list --repo shady2k/davish --workflow panel-component --limit 1 --json databaseId --jq '.[0].databaseId')"
+   ```
+
+   The download nests one directory per matrix target; flatten them into one
+   directory first.
+
+3. Publish, with the signing seed in the environment:
+
+   ```sh
+   export DAVISH_PANEL_SIGNING_KEY=…   # base64 ML-DSA-65 seed, see below
+   scripts/panel-release.sh 1.16.0-panel.1 /tmp/panel-artifacts
+   ```
+
+The script writes the manifest (`scripts/panel-manifest.mjs`), signs it
+(`updatesign panel-sign`), publishes the immutable release and then updates
+`panel-latest`.
+
+## The signing key
+
+The component's manifest is signed with **ML-DSA-65** (FIPS 204,
+`crypto/mldsa`), not with the ed25519 key Davish's own updater uses: one
+compromise must not reach both, and a build that trusts one must not accept the
+other for the other's purpose. The signature covers the manifest's exact bytes
+with the context string `nocx-component-manifest-v1`, which is what stops a
+signature made for a nocx release from being replayed as a component manifest.
+
+The seed is a 32-byte ML-DSA-65 seed, base64-encoded. It is held by the release
+operator outside GitHub (the copy the release is signed from) and, once the
+repository's Actions have a token that may write secrets, as the
+`PANEL_SIGNING_KEY` repository secret so CI can sign without a person. **The seed
+never enters this repository, an issue, a comment or a log.**
+
+Public key (base64, ML-DSA-65, 1952 bytes) — this is what nocx compiles into its
+component keyring:
+
+```
+yJ0sAWDJirD1dqcgi07QiXDkn03gcpkamaZpUWHPcT37T3iPanPE2el/pT3Zv6CG0ixWtxv3nrswloguvtWnX6MGDKTM1tG/C3orcuWf0rNyuzJTt+v2gnbMr26bygCLdnEzSjKBMO3AMltiqIzUYaMX3bnmejHg4G9FiOfllEEhLsdP0l9b1NScLsv3l+UfD/W7MtWaTjfLjeTFjqXlowIliJkmMJksrPG/f8+fkZ/3kSEnAGT6IFylNyrPxU2Q0+EVOeJgSn49x8IZEDhUZTzA8gm7IhtF1SnBmuTETK1/rHeXDTYlJBvymD7FpV1nvyP5TOUadd9Aqo3+3Ru5ifmv0M1Ikrer4Mzuy2ederiS0nLh7oyzTuCy0esJSaxtvSbd0hcl3XWTOJ+a3CpA3wMzyONG5ZidTG9JcqV6JeisjGawW6xw0hVe0ZhqKNoZd3A90FNTJq0FQVEY80l/YUcgAWt76c+i2+0/e2sGmEB/YXG4I81sNEDRmvGX7kZaoJLLZbWkPMFtZUL79iIZ93g+1/9m/FVsITZP1LZTeMzZFtqStjxSm42FquJ/XPG6SgDoSzVpzUqGF7lzz8H+foPL7913J70iYRT2X3/oLG05iYhaeteHmaBF6xMOv57O8Ouo6tEgeCvkpv7tIhz/jUPCaApsXSZ77f7fGTIyXT9FO4E49+VmHswAPpT43ERrBfakA1MldYHjcsmTGMyci3NEjLNdZQCEUWlUMnFgwLuEJ8GPHgYvQK+s2Uns2uZZnCxbuzTroT/hcAK1yMcPuYimpsmiJ4Ew8tmkO6JOU08GDH26aW8NkTMqpv44gcxv8K89HVIPSjxXHuDLoVtkNctO2QLQBWEZf8Cr/ZScet2LTt97RUQilrYTWf1fgY+EiaT2YqUMU7RSEebuVa0krLLtfol+ya9wfmtl1zwQCOI5AvpQcFDgzhJkTIh8NG0Y2m1Sq1c6A3iQRSsacOs7IfG8eu75gc6csKMAzPrSqwqcFIZ9w87pPufWxzJ3dr+Xbg7ce2cA/6+izBcIIUdVfL+ITPYnHmrI68r8psNIBTsf8phrgkh9nWXJe7OESXB1bB0wAYowst5/nat6b8t2am5IVxDH+d7txgbBbjpfo8P0L0o29H+F+gxfnt6jTQjcf802/YSNhcH8bVZd6MhEFxY0vVOHi/J0kcfXPeORP8XQ8BYP5XLd4YvixHjICXpNqQsT1fpv5YJQq6Pp1fiv5iXzPKj8doBu0ybgJ2wMZmygcR70uUh6iOHqZkYLbn//1/6/PRK37laxGA9X+qDYVCcA9QnaXCVXGf571Oi1NTMFKumwiNmTU/39xxEEXtoB1eyNh9n9oxzheuZG8/cxlupTwQ8m0LLG5ksqC47Q34Gds5PSPEoWTKzESDqMYgMaPedd5WAY+JVcfUxH/GgwtAzBy98P+R+kTJV69oTD2WLsIm9KADQWJb2gbXeyw+632W9/jlSf9BKaapV2o1onTm9teUXuL2smhuQZAnQXNFKTn7wgOgLIvzcCCf8+s5DDPtdouPQsxWP2HGSY0buB212jKgb57mHe2M5NFYsTk9eyZc7dzoVqVc17jqoRDQDK1Hhdh8mnBud6drUbBeAjR6A1wDqnrF5/W35BghvfwOhPFSTTqezh4KId7hUBxScsK7dOmjv33Tbs4u/ILF0cnVUsGhOL/Qeb0WDwg2g+JqMxBE7VZnTjOAvJ0WJh2EwDIWGDHQlRJeg+kQSebl04tqQkxD7XKppPPg7z3HBtzYmLSVxK6g+CpsDfEZtlxrG3NYHbQpN6sdstNbVBR7B63zKWd2n75PiV4nxFhdD5ozCDkuQJQ8rTa/uGlfpMR5dsk4TA0O3E76byZ2c7BcnWa6442Mtpw3s8Nql1P8H2fclq5rYVbELjeksJDkK5vsXUyF8zd1ZrTNTlppIIiwXgVQey6CNTPFdQK07GGojZgA6p8C1Z6V4GiDwJUE1Qk31UJTT8qGCIGsuLeCoHYDGPMzfFTCsHorAd4wY9WeByzHQQX1Har5oR/JT7TUrilSlZI+LDILGoBhhElvNTm2lox6cppesC9pvD4C3pCTps6dtoaUgBHZtzDv34mjnO7a5RCLRK5RTJY8rNdNrFZC1Do8FNIhLLK3NKGAOvRw+4Mluw4sFYZtupfJQYLtRVlA5FrQa/FtgX2BzWahJpzl6dFxeaUEXSEWQrab4r8NT3pAZVrOHfsx5zm2l+p9tccwY2QltgyPKuu6pRhnpZ/hxbuAsvoQezSsgVXjNFttsicwwuQ41IG/AsKP7b5t+yruFeJ0OuA0txGfhsiiyFIMEdxuZUDZhrbcE1P039+2P1fYWB1HFkf0CeKwxqoL5BGVVsXqQceyy+gbyPPRBgXfxXkdt0Ms5J6wsJpiqzYJ5PN/a33edHYKv4hG4Ar1HSsO0TcbYyb8EkF8tVizqa+Szcen3SPJOQG6CP3WFiTiqZcLQOPjOFKnDm8hKAywslJUJCs0jXck3iwUI35qMk+mTwkVngJuc2xnOh16od+USl4qU/89RZ1R92PWX2eF6qzWmvSNrHTF2TUpsOmzokRbE/pxwzMGtZHa21NCA7DYR0p7g=
+```
+
+## What nocx verifies, in order
+
+1. The signature over `manifest.json`'s exact bytes, against the compiled key
+   above, with the `nocx-component-manifest-v1` context.
+2. `componentProtocol` equals the bridge version it serves
+   (`davish-panel-v3`); anything else is refused before a byte is downloaded.
+3. The artifact for the person's platform, then its declared `SHA-256` and size.
+4. On every launch afterwards, the same checks over the copy in the cache.
+
+A failed check leaves the previously verified copy untouched and starts nothing.
