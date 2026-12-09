@@ -20,8 +20,12 @@ and version agreement, or exits with an error before writing a URL.
 Load the URL once in an iframe with
 `sandbox="allow-scripts allow-same-origin allow-forms"`. Davish binds to IPv4
 loopback and checks the HTTP Host, Origin and frame ancestry. The page loads
-its assets and its module API from that same origin. Start a new child and
-socket for each frame.
+its assets and its module API from that same origin. The embedding origin is
+never this one, so the frame is a third-party frame: WebKit trims its referrer
+to the origin before any of its requests leave the frame, and Davish accepts
+that, because the one-use nonce in the URL, the Host and the Origin are the
+boundary and a client that has the URL can send any referrer. Start a new child
+and socket for each frame.
 
 ## Socket protocol
 
