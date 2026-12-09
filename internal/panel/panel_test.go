@@ -233,3 +233,56 @@ func TestSingleBootstrapAndOrigin(t *testing.T) {
 		}
 	}
 }
+
+// The frame's parent is always another origin, so the frame is a third-party
+// frame and WebKit trims its referrer to the bare origin before its requests
+// leave it. The document, the module API and the assets must still be served;
+// only a request that names another origin is refused.
+func TestThirdPartyFrameLoadsTheModule(t *testing.T) {
+	const self = "http://127.0.0.1:7788"
+	p := &panel{host: "one host", module: services, origin: testOrigin}
+	h := p.handler("127.0.0.1:7788", "/one/", []byte("<html>panel"),
+		fstest.MapFS{"assets/font.woff2": {Data: []byte("font")}})
+	get := func(t *testing.T, url, origin, referer string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, url, nil)
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		if referer != "" {
+			req.Header.Set("Referer", referer)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := get(t, self+"/one/", "", ""); rec.Code != http.StatusOK {
+		t.Fatalf("the framed document: status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	// What the frame sends once it is inside a parent of another origin: the
+	// referrer stops at the origin and no Origin header accompanies a fetch of
+	// its own origin.
+	api := get(t, self+"/one/api/panel", "", self+"/")
+	if api.Code != http.StatusOK {
+		t.Fatalf("the module API from an origin-only referrer: status = %d, want %d", api.Code, http.StatusOK)
+	}
+	if body := api.Body.String(); !strings.Contains(body, `"module":"services"`) || !strings.Contains(body, `"host":"one host"`) {
+		t.Fatalf("the module API answered %q", body)
+	}
+	if rec := get(t, self+"/one/assets/font.woff2", "", self+"/"); rec.Code != http.StatusOK {
+		t.Fatalf("an asset from an origin-only referrer: status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if rec := get(t, self+"/one/api/panel", testOrigin, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("a request from the embedding origin itself: status = %d, want %d", rec.Code, http.StatusNotFound)
+	}
+	if rec := get(t, self+"/one/api/panel", "https://example.test", self+"/"); rec.Code != http.StatusForbidden {
+		t.Fatalf("a request from another origin: status = %d, want %d", rec.Code, http.StatusForbidden)
+	}
+	if rec := get(t, "http://example.test/one/api/panel", "", self+"/"); rec.Code != http.StatusForbidden {
+		t.Fatalf("a request addressed to another host: status = %d, want %d", rec.Code, http.StatusForbidden)
+	}
+	if rec := get(t, self+"/one/api/panel", "", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("a request that names no document: status = %d, want %d", rec.Code, http.StatusNotFound)
+	}
+}
