@@ -23,17 +23,25 @@ named `davish` per version, so an archive would be a format nocx does not have.
 
 ## One version, two releases
 
-`panel-v<version>` (for example `panel-v1.16.0-panel.1`) is **immutable**: the
-executables live there, and the manifest names them by URL under that tag.
-Republishing them would change bytes a signed manifest already describes, so the
-release script refuses an existing tag.
+`panel-v<version>` (for example `panel-v1.16.0-panel.1`) is the **versioned
+release**: the executables live there, and the manifest names them by URL under
+that tag. The script refuses a tag that already has a release, so a version is
+published once.
+
+A versioned tag is not a lock. GitHub lets an asset of a published release be
+replaced and a tag be moved, and this repository has no ruleset that says
+otherwise. **What protects a person is the `SHA-256` inside the signed manifest,
+not the tag**: nocx checks it before activating a copy and again before every
+launch, so replaced bytes are refused rather than run, while the copy already
+installed keeps working. Treat the tag as a name, and never publish a version
+twice.
 
 `panel-latest` is the **moving channel**: it carries only `manifest.json` and
 `manifest.json.sig`, and is never marked "latest" — that flag belongs to
 Davish's own application releases. nocx reads
 `https://github.com/shady2k/davish/releases/download/panel-latest/manifest.json`,
-so its configured address never changes, while every artifact URL stays pinned to
-an immutable tag.
+so its configured address never changes while each manifest it serves names the
+version's own release.
 
 ## How to publish one
 
@@ -85,7 +93,7 @@ binary of `macos-latest`, at one commit.
    ```
 
 The script writes the manifest (`scripts/panel-manifest.mjs`), signs it
-(`updatesign panel-sign`), publishes the immutable release and then updates
+(`updatesign panel-sign`), publishes the version's release and then updates
 `panel-latest`.
 
 ## The signing key

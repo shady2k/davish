@@ -11,12 +11,14 @@
 # and is never written anywhere by this script. GH_TOKEN must be able to write
 # releases to the repository below.
 #
-# Two releases are published. `panel-v<version>` is immutable and carries the
-# executables, so the URLs a manifest names can never serve different
-# bytes. `panel-latest` is the moving channel nocx actually reads: it holds only
-# `manifest.json` and `manifest.json.sig`, and the manifest points at the
-# immutable release above. nocx's base URL therefore stays constant while every
-# artifact stays pinned.
+# Two releases are published. `panel-v<version>` carries the executables and is
+# published once — the script refuses a tag that already has a release, because
+# a version is a name, not a mutable container. The tag does not freeze the
+# bytes (GitHub lets an asset be replaced), so what protects a download is the
+# sha256 inside the signed manifest. `panel-latest` is the moving channel nocx
+# actually reads: it holds only `manifest.json` and `manifest.json.sig`, and
+# each manifest it serves names the version's own release, so nocx's base URL
+# stays constant while the version it installs moves forward.
 set -eu
 
 version="${1:?usage: scripts/panel-release.sh <version> <dist dir>}"
@@ -45,9 +47,9 @@ fi
 node scripts/panel-manifest.mjs --version "$version" --tag "$tag" --dist "$dist" --out "$dist/manifest.json"
 go run ./cmd/updatesign panel-sign "$dist/manifest.json"
 
-# The immutable release: the executables only.
+# The versioned release: the executables only, published once.
 if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-  echo "release $tag already exists; a published component release is never rewritten" >&2
+  echo "release $tag already exists; a version is published once, not rewritten" >&2
   exit 1
 fi
 gh release create "$tag" \
@@ -68,7 +70,7 @@ else
     --repo "$repo" \
     --target "$commit" \
     --title "Server Panel component channel" \
-    --notes "The signed manifest the panel component is installed from. The binaries it names are in the immutable release for its version." \
+    --notes "The signed manifest the panel component is installed from. The binaries it names are in the release for its version." \
     --prerelease
 fi
 

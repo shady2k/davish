@@ -14,8 +14,10 @@
 //        --dist DIR --out manifest.json
 //
 // Every artifact is named `davish-<os>-<arch>` inside DIR and is published at
-// `releases/download/<tag>/<name>`; the tag is immutable, so the URLs the
-// manifest carries never point at bytes that can change underneath them.
+// `releases/download/<tag>/<name>`. The tag only names the version: GitHub lets
+// the bytes behind it be replaced, so what protects the download is the sha256
+// recorded here, inside the document that gets signed — the consumer checks it
+// before the component runs, and again before every launch.
 
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
