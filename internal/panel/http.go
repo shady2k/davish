@@ -88,8 +88,7 @@ func (p *panel) handler(host, root string, page []byte, assets fs.FS) http.Handl
 			return
 		}
 		path, underRoot := strings.CutPrefix(r.URL.Path, root)
-		if !underRoot || !opened.Load() || (origin != "" && origin != self) ||
-			(origin != self && !strings.HasPrefix(r.Referer(), self+root)) {
+		if !underRoot || !opened.Load() || (origin != "" && origin != self) || !fromPanel(r, self, root) {
 			http.NotFound(w, r)
 			return
 		}
@@ -107,6 +106,24 @@ func (p *panel) handler(host, root string, page []byte, assets fs.FS) http.Handl
 			http.NotFound(w, r)
 		}
 	})
+}
+
+// fromPanel reports whether a subresource was asked for by the panel's own
+// document. The frame's parent is always another origin, so the frame is a
+// third-party frame, and WebKit trims a third-party frame's referrer to the
+// origin before its requests leave it. Requiring the nonce path in the referrer
+// therefore refused the page its own module API and fonts in every packaged
+// window. The referrer adds no boundary the rest does not already hold: the
+// one-use nonce in the URL, the Host check and the Origin check are what an
+// attacker who has the URL cannot forge, and a client that has the URL can send
+// any referrer it likes. It is allowed to name the document (the nonce path) or
+// the bare origin, as internal/ports already allows for the same shape.
+func fromPanel(r *http.Request, self, root string) bool {
+	if r.Header.Get("Origin") == self {
+		return true
+	}
+	referer := r.Header.Get("Referer")
+	return referer == self || referer == self+"/" || strings.HasPrefix(referer, self+root)
 }
 
 func (p *panel) listServices(w http.ResponseWriter, r *http.Request) {
