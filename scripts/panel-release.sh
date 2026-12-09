@@ -1,9 +1,9 @@
 #!/bin/sh
 # Publishes one Server Panel component release (docs/panel-release.md).
 #
-# Run from a checkout of this repository, after the tagged `panel-component`
-# run has finished and its two artifacts have been downloaded into one
-# directory:
+# Run from a checkout of this repository, after the `ci.yml` run for the tagged
+# commit has finished and its two builds have been flattened into one directory
+# under the names the manifest expects (docs/panel-release.md):
 #
 #   scripts/panel-release.sh 1.16.0-panel.1 /tmp/panel-artifacts
 #

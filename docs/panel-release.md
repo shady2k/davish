@@ -37,29 +37,51 @@ an immutable tag.
 
 ## How to publish one
 
-1. Tag the commit to release and push the tag. CI builds and checks the two
-   executables (`.github/workflows/panel-component.yml`):
+The binaries come from the workflow this repository already runs — `ci.yml`
+builds the app on macOS (universal), Ubuntu and Windows on every pull request,
+and its `check (macos-latest)` and `check (ubuntu-24.04)` jobs upload what they
+built. A release is the Linux build of `ubuntu-24.04` and the `Davish.app`
+binary of `macos-latest`, at one commit.
+
+1. Tag the commit to release and push the tag. The tag names the source the
+   releases must correspond to:
 
    ```sh
    git tag panel-v1.16.0-panel.1
    git push origin panel-v1.16.0-panel.1
    ```
 
-2. Download the artifacts of that run into one directory:
+2. Run `ci.yml` on the commit the tag names — a pull request from a branch at
+   that commit is how it is reached today — and download that run's artifacts:
 
    ```sh
    gh run download --repo shady2k/davish --dir /tmp/panel-artifacts \
-     "$(gh run list --repo shady2k/davish --workflow panel-component --limit 1 --json databaseId --jq '.[0].databaseId')"
+     "$(gh run list --repo shady2k/davish --workflow ci --limit 1 --json databaseId --jq '.[0].databaseId')"
    ```
 
-   The download nests one directory per matrix target; flatten them into one
-   directory first.
+3. Flatten them into one directory under the names the manifest expects, and
+   check the binary still answers panel mode before it is published:
 
-3. Publish, with the signing seed in the environment:
+   ```sh
+   mkdir -p /tmp/panel-artifacts/dist
+   cp "/tmp/panel-artifacts/davish-macOS/Davish.app/Contents/MacOS/Davish" \
+      /tmp/panel-artifacts/dist/davish-darwin-universal
+   tar -xzf /tmp/panel-artifacts/davish-Linux/Davish-ci-linux-amd64.tar.gz \
+      -C /tmp/panel-artifacts Davish
+   cp /tmp/panel-artifacts/Davish /tmp/panel-artifacts/dist/davish-linux-amd64
+   chmod 755 /tmp/panel-artifacts/dist/davish-*
+   /tmp/panel-artifacts/dist/davish-linux-amd64 panel --x   # prints the panel usage
+   ```
+
+   Running that check needs the GTK/WebKit libraries the application links
+   (`libgtk-3-0`, `libwebkit2gtk-4.1-0` on Debian/Ubuntu) — the binary is the
+   same one, panel mode simply never creates a window.
+
+4. Publish, with the signing seed in the environment:
 
    ```sh
    export DAVISH_PANEL_SIGNING_KEY=…   # base64 ML-DSA-65 seed, see below
-   scripts/panel-release.sh 1.16.0-panel.1 /tmp/panel-artifacts
+   scripts/panel-release.sh 1.16.0-panel.1 /tmp/panel-artifacts/dist
    ```
 
 The script writes the manifest (`scripts/panel-manifest.mjs`), signs it
@@ -76,10 +98,12 @@ with the context string `nocx-component-manifest-v1`, which is what stops a
 signature made for a nocx release from being replayed as a component manifest.
 
 The seed is a 32-byte ML-DSA-65 seed, base64-encoded. It is held by the release
-operator outside GitHub (the copy the release is signed from) and, once the
-repository's Actions have a token that may write secrets, as the
-`PANEL_SIGNING_KEY` repository secret so CI can sign without a person. **The seed
-never enters this repository, an issue, a comment or a log.**
+operator outside GitHub, because this repository's release automation is not
+allowed to write workflows or secrets: a signing step inside Actions would need
+the owner's own account to add `PANEL_SIGNING_KEY` and a build workflow first.
+Until that happens, publishing is the operator's step and the seed never leaves
+their custody. **The seed never enters this repository, an issue, a comment or a
+log.**
 
 Public key (base64, ML-DSA-65, 1952 bytes) — this is what nocx compiles into its
 component keyring:
