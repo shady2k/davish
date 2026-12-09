@@ -97,13 +97,18 @@ other for the other's purpose. The signature covers the manifest's exact bytes
 with the context string `nocx-component-manifest-v1`, which is what stops a
 signature made for a nocx release from being replayed as a component manifest.
 
-The seed is a 32-byte ML-DSA-65 seed, base64-encoded. It is held by the release
-operator outside GitHub, because this repository's release automation is not
-allowed to write workflows or secrets: a signing step inside Actions would need
+The seed is a 32-byte ML-DSA-65 seed, base64-encoded, and it lives in the team's
+secret store (OpenBao) — not in this repository, not in GitHub, and not on a
+machine between releases. It is read only for the signing step, exported as
+`DAVISH_PANEL_SIGNING_KEY`, and never written to a checkout, an issue, a comment
+or a log.
+
+This repository's release automation is not allowed to write workflows or
+secrets, so signing does not happen inside Actions: a CI signing step would need
 the owner's own account to add `PANEL_SIGNING_KEY` and a build workflow first.
-Until that happens, publishing is the operator's step and the seed never leaves
-their custody. **The seed never enters this repository, an issue, a comment or a
-log.**
+That also means **the release operator needs read access to the store entry** —
+a release cannot be signed by someone the store refuses, and the entry's path
+and the access around it are recorded in the release task, not here.
 
 Public key (base64, ML-DSA-65, 1952 bytes) — this is what nocx compiles into its
 component keyring:
