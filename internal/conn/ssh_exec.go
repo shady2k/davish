@@ -18,9 +18,6 @@ func (t *sshTransport) Exec(ctx context.Context, req ExecRequest) (ExecResult, e
 	if err := ctx.Err(); err != nil {
 		return ExecResult{}, execContextError(err)
 	}
-	if req.Action != nil {
-		return ExecResult{}, ErrUnsupported
-	}
 	line := req.Line
 	switch {
 	case len(req.Argv) > 0 && line == "":

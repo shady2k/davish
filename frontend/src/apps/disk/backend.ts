@@ -12,7 +12,7 @@ import {
   diskTruncate,
   diskUsage,
 } from '../../lib/api/disk'
-import { hasRuntime } from '../../lib/api/runtime'
+import { hasHostBindings } from '../../lib/api/runtime'
 import {
   mockCancel,
   mockClean,
@@ -26,7 +26,7 @@ import {
   mockUsage,
 } from './mock'
 
-export const backend = hasRuntime
+export const backend = hasHostBindings
   ? {
       mounts: diskMounts,
       usage: diskUsage,

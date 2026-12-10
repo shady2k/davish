@@ -23,10 +23,11 @@ import (
 func TestHTTPDeadlineDiscardsLateReplyAndAllowsRefresh(t *testing.T) {
 	b, peer := servePeer(t, bridgeVersion)
 	t.Cleanup(func() { _ = peer.Close() })
-	panel := &panel{host: "host", module: services, origin: testOrigin, bindings: serviceBindings(svc.NewWithTransport(b.transportSource()), panelHostID)}
+	p := &panel{host: "host", module: services, origin: testOrigin}
 	server := httptest.NewUnstartedServer(nil)
 	server.Config.BaseContext = func(net.Listener) context.Context { return b.ctx }
-	content := panel.handler(server.Listener.Addr().String(), "/one/", []byte("page"), fstest.MapFS{})
+	bindHost(p, b.transportSource(), nil)
+	content := p.handler(server.Listener.Addr().String(), "/one/", []byte("page"), fstest.MapFS{})
 	deadline := make(chan struct{})
 	var count atomic.Int32
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +193,7 @@ func bindingRequest(ctx context.Context, target string) (*http.Request, error) {
 	if strings.HasSuffix(target, "/") {
 		return http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader("[]"))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(`["panel"]`))
 	if err == nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

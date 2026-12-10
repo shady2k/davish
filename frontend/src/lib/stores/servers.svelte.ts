@@ -87,6 +87,24 @@ class Servers {
 
   active = $derived(this.list.find((s) => s.id === this.activeId))
 
+  /** The embedded frame has one launcher-bound host and no saved connections. */
+  bindPanelHost(id: string, label: string) {
+    this.list = [
+      {
+        id,
+        name: label,
+        host: '',
+        port: 0,
+        user: '',
+        auth: 'agent',
+        hasPassword: false,
+        hasPassphrase: false,
+        state: 'connected',
+      },
+    ]
+    this.activeId = id
+  }
+
   /** The server's OS; 'unknown' until it has connected. */
   platformOf(id: string): Platform {
     return this.list.find((s) => s.id === id)?.platform ?? 'unknown'

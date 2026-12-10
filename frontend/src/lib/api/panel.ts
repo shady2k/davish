@@ -7,6 +7,8 @@ export async function panelBinding<T>(name: string, ...args: unknown[]): Promise
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(args),
   })
+  if (response.status === 404)
+    throw { code: 'PLATFORM_UNSUPPORTED', message: 'This action requires the desktop app.' }
   const body: unknown = await response.json()
   if (!response.ok) throw body
   return body as T
@@ -44,4 +46,15 @@ export async function panelStream<T>(
     await reader.cancel().catch(() => {})
     reader.releaseLock()
   }
+}
+
+// Supply the generated applet bindings without installing a desktop runtime.
+export function installPanelBindings() {
+  const calls = new Proxy(Object.create(null) as Record<string, unknown>, {
+    get(_target, name) {
+      if (typeof name !== 'string' || !/^[A-Z][A-Za-z]+$/.test(name)) return undefined
+      return (...args: unknown[]) => panelBinding(name, ...args)
+    },
+  })
+  Object.defineProperty(window, 'go', { value: { app: { App: calls } } })
 }

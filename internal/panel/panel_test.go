@@ -20,8 +20,9 @@ import (
 	"time"
 
 	"davish/internal/apperr"
+	"davish/internal/audit"
 	"davish/internal/conn"
-	"davish/internal/svc"
+	"davish/internal/shellx"
 )
 
 const testOrigin = "https://launcher.example"
@@ -108,19 +109,45 @@ func TestRefusesVersionBeforeBootstrap(t *testing.T) {
 	}
 }
 
-func TestTypedListOnTheWire(t *testing.T) {
-	b, peer := servePeer(t, bridgeVersion)
-	defer peer.Close() //nolint:errcheck // test socket
-	if _, err := b.Exec(t.Context(), conn.ExecRequest{Action: conn.SystemdListUnits{Format: "unknown"}}); !errors.Is(err, conn.ErrUnsupported) {
-		t.Fatalf("foreign operation error = %v", err)
-	}
-	result := execList(t, b, peer)
-	reply := `{"op":"exec","id":1,"exit":0,"stdout":"W10=","stderr":""}` + "\n"
-	if _, err := io.WriteString(peer, reply); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-result; err != nil {
-		t.Fatal(err)
+func TestAuditedExecOnTheWire(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		call       func(*audit.Runner, context.Context) (audit.Result, error)
+	}{
+		{"argv", `{"op":"exec","id":1,"args":{"argv":["printf","one argument"]}}`, func(r *audit.Runner, ctx context.Context) (audit.Result, error) {
+			return r.Run(ctx, panelHostID, "test", shellx.Cmd("printf", "one argument"))
+		}},
+		{"line", `{"op":"exec","id":1,"args":{"line":"cat | wc -c"}}`, func(r *audit.Runner, ctx context.Context) (audit.Result, error) {
+			return r.RunLine(ctx, panelHostID, "test", "cat | wc -c")
+		}},
+		{"stdin", `{"op":"exec","id":1,"args":{"line":"cat","stdin":"aW5wdXQ="}}`, func(r *audit.Runner, ctx context.Context) (audit.Result, error) {
+			return r.RunInput(ctx, panelHostID, "test", "cat", []byte("input"))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, peer := servePeer(t, bridgeVersion)
+			t.Cleanup(func() { _ = peer.Close() })
+			runner := audit.NewRunner(b.transportSource(), nil)
+			done := make(chan error, 1)
+			go func() {
+				out, err := tc.call(runner, t.Context())
+				if err == nil && (out.Exit != 7 || string(out.Stdout) != "out" || string(out.Stderr) != "err") {
+					err = errors.New("incomplete command result")
+				}
+				done <- err
+			}()
+			_ = peer.SetReadDeadline(time.Now().Add(time.Second))
+			line, err := bufio.NewReader(peer).ReadString('\n')
+			if err != nil || line != tc.want+"\n" {
+				t.Fatalf("request = %q, %v, want %s", line, err, tc.want)
+			}
+			if _, err := io.WriteString(peer, `{"op":"exec","id":1,"exit":7,"stdout":"b3V0","stderr":"ZXJy"}`+"\n"); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
@@ -177,20 +204,15 @@ func TestInterruptedList(t *testing.T) {
 	}
 }
 
-func execList(t *testing.T, b *bridge, peer net.Conn) <-chan error {
-	t.Helper()
-	return execListContext(t.Context(), t, b, peer)
-}
-
 func execListContext(ctx context.Context, t *testing.T, b *bridge, peer net.Conn) <-chan error {
 	t.Helper()
 	result := make(chan error, 1)
 	go func() {
-		_, err := b.Exec(ctx, conn.ExecRequest{Action: conn.SystemdListUnits{Format: string(svc.UnitsJSON)}})
+		_, err := b.Exec(ctx, conn.ExecRequest{Argv: []string{"systemctl", "list-units"}})
 		result <- err
 	}()
 	line, err := bufio.NewReader(peer).ReadString('\n')
-	if err != nil || line != `{"op":"exec","id":1,"action":"systemd.list-units","args":{"format":"json"}}`+"\n" {
+	if err != nil || line != `{"op":"exec","id":1,"args":{"argv":["systemctl","list-units"]}}`+"\n" {
 		t.Fatalf("list request %q, %v", line, err)
 	}
 	return result
@@ -296,8 +318,8 @@ func TestOnlyOwnOriginCanActOnAService(t *testing.T) {
 	const self = "http://" + host
 	p := &panel{
 		host: "Linux", module: services, origin: testOrigin,
-		bindings: serviceBindings(svc.NewWithTransport(b.transportSource()), panelHostID),
 	}
+	bindHost(p, b.transportSource(), nil)
 	handler := p.handler(host, "/one/", []byte("<html>panel"), fstest.MapFS{})
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, self+"/one/", nil))
 
@@ -309,29 +331,56 @@ func TestOnlyOwnOriginCanActOnAService(t *testing.T) {
 		handler.ServeHTTP(rec, req)
 		return rec.Code
 	}
-	if got := call(testOrigin, "ServicesAct", `["test.service","restart"]`); got != http.StatusNotFound {
+	if got := call(testOrigin, "ServicesAct", `["panel","test.service","restart"]`); got != http.StatusNotFound {
 		t.Fatalf("parent action returned HTTP %d", got)
 	}
-	if got := call(self, "Exec", `["test.service","restart"]`); got != http.StatusNotFound {
+	if got := call(self, "Exec", `["panel","test.service","restart"]`); got != http.StatusNotFound {
 		t.Fatalf("unknown binding returned HTTP %d", got)
 	}
 	if got := call(self, "ServicesAct", `["foreign","test.service","restart"]`); got != http.StatusBadRequest {
 		t.Fatalf("browser-supplied host returned HTTP %d", got)
 	}
-	if got := call(self, "ServicesAct", `["test.service","enable"]`); got != http.StatusBadGateway {
+	if got := call(self, "ServicesAct", `["panel","test.service","enable"]`); got != http.StatusBadRequest {
 		t.Fatalf("foreign action returned HTTP %d", got)
 	}
 
 	result := make(chan int, 1)
-	go func() { result <- call(self, "ServicesAct", `["test.service","restart"]`) }()
+	go func() { result <- call(self, "ServicesAct", `["panel","test.service","restart"]`) }()
 	line, err := bufio.NewReader(peer).ReadString('\n')
-	if err != nil || line != `{"op":"exec","id":1,"action":"systemd.act","args":{"unit":"test.service","action":"restart"}}`+"\n" {
+	if err != nil || line != `{"op":"exec","id":1,"args":{"argv":["systemctl","restart","test.service"]}}`+"\n" {
 		t.Fatalf("action frame %q, error %v", line, err)
 	}
 	if _, err := io.WriteString(peer, `{"op":"exec","id":1,"exit":0,"stdout":"","stderr":""}`+"\n"); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-result; got != http.StatusOK {
-		t.Fatalf("typed action returned HTTP %d", got)
+		t.Fatalf("service action returned HTTP %d", got)
+	}
+}
+
+func TestSelectedAppletKeepsItsOwnBindings(t *testing.T) {
+	for id := range hostBindings {
+		p := &panel{module: id}
+		bindHost(p, nil, specialModules[id])
+		for _, name := range []string{"Exec", "AcceptHostKey", "ListServers", "SudoSetPassword", "TerminalOpen"} {
+			if _, ok := p.bindings[name]; ok {
+				t.Errorf("%s exposed %s", id, name)
+			}
+		}
+		if _, ok := p.bindings["DockerList"]; ok != (id == "docker") {
+			t.Errorf("DockerList in %s = %t", id, ok)
+		}
+	}
+}
+
+func TestOutsideModuleRefusedBeforeBootstrap(t *testing.T) {
+	for _, module := range []string{"unknown", "terminal", "servers", "settings", "browser", "audit"} {
+		err := Serve(t.Context(), "Host", module, testOrigin, "", "", "", nil, func(string) error {
+			t.Errorf("%s announced a URL", module)
+			return nil
+		})
+		if err == nil || err.Error() != "module unavailable in the panel" {
+			t.Errorf("%s admission error = %v", module, err)
+		}
 	}
 }

@@ -5,10 +5,10 @@ import {
   packagesNpmGlobals,
   packagesPlan,
 } from '../../lib/api/packages'
-import { hasRuntime } from '../../lib/api/runtime'
+import { hasHostBindings } from '../../lib/api/runtime'
 import { mockApps, mockInventory, mockNpmGlobals, mockPlan } from './mock'
 
-export const backend = hasRuntime
+export const backend = hasHostBindings
   ? {
       inventory: packagesInventory,
       apps: packagesApps,

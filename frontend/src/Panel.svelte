@@ -5,6 +5,11 @@
   import Empty from './lib/ui/Empty.svelte'
   import type { AppDef, AppProps, EmbeddedHost } from './apps/types'
   import { setWindowContext } from './lib/wm/context'
+  import { getApp, loadApp } from './apps/registry'
+  import Banners from './lib/shell/Banners.svelte'
+  import { servers } from './lib/stores/servers.svelte'
+  import Window from './lib/wm/Window.svelte'
+  import { wm } from './lib/wm/windowManager.svelte'
   import type { WindowState } from './lib/wm/windowManager.svelte'
 
   let {
@@ -35,9 +40,19 @@
     animating: false,
   }))
 
+  let width = $state(0)
+  let height = $state(0)
+  $effect(() => {
+    wm.area = { x: 0, y: 0, w: width, h: height }
+  })
+  untrack(() => servers.bindPanelHost(win.serverID, embedded.host))
+  wm.allowApp((id, serverID) => app.id === 'files' && id === 'editor' && serverID === win.serverID)
+
   setWindowContext({
     win,
-    focused: true,
+    get focused() {
+      return !wm.focused(win.serverID)
+    },
     showing: true,
     get theme() {
       return activeTheme
@@ -48,12 +63,27 @@
   })
 </script>
 
-<main class={activeTheme === 'dark' ? 'glass-dark' : 'glass glass-strong'}>
+<main
+  bind:clientWidth={width}
+  bind:clientHeight={height}
+  class={activeTheme === 'dark' ? 'glass-dark' : 'glass glass-strong'}
+>
   {#if Module}
     <Module {win} {embedded} />
   {:else if unavailable}
     <Empty icon={app.icon} title={app.label} hint={unavailable} />
   {/if}
+  {#each wm.windows as child (child.id)}
+    {@const childApp = getApp(child.appId)}
+    {#if childApp}
+      {#await loadApp(childApp) then Child}
+        <Window win={child} theme={activeTheme} focused={wm.focused(win.serverID)?.id === child.id}>
+          <Child win={child} {embedded} />
+        </Window>
+      {/await}
+    {/if}
+  {/each}
+  <Banners />
 </main>
 
 <style>

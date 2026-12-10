@@ -19,29 +19,17 @@ import (
 	"davish/internal/applog"
 	"davish/internal/audit"
 	"davish/internal/conn"
-	"davish/internal/cron"
-	"davish/internal/database"
-	"davish/internal/diag"
-	"davish/internal/disk"
-	"davish/internal/docker"
 	"davish/internal/fleet"
-	"davish/internal/fs"
-	"davish/internal/git"
 	"davish/internal/keybindings"
 	"davish/internal/localmon"
 	"davish/internal/lock"
 	"davish/internal/logs"
 	"davish/internal/media"
-	"davish/internal/nginx"
 	"davish/internal/ollama"
-	"davish/internal/packages"
 	"davish/internal/ports"
-	"davish/internal/security"
-	"davish/internal/shortcut"
 	"davish/internal/sshkeys"
 	"davish/internal/store"
 	"davish/internal/sudo"
-	"davish/internal/svc"
 	davsync "davish/internal/sync"
 	"davish/internal/sysmon"
 	"davish/internal/term"
@@ -53,6 +41,7 @@ import (
 // App is bound to the frontend; every exported method becomes a binding.
 type App struct {
 	ctx context.Context
+	*hostApps
 	// wails is the runtime context for events from background goroutines;
 	// nil until Startup, and EventsEmit aborts the process on any other ctx.
 	wails atomic.Pointer[context.Context]
@@ -65,32 +54,18 @@ type App struct {
 	conns       *conn.Manager
 	terms       *term.Service
 	sysmon      *sysmon.Service
-	files       *fs.Service
 	media       *media.Server
 	transfers   *transfer.Service
 	audit       *audit.Log
-	shortcuts   *shortcut.Service
-	services    *svc.Service
 	sudo        *sudo.Keeper
-	docker      *docker.Service
 	logs        *logs.Service
-	logSearch   *logs.Searcher
-	cron        *cron.Service
-	nginx       *nginx.Service
 	lock        *lock.Service
 	keys        *sshkeys.Service
-	packages    *packages.Service
 	fleet       *fleet.Service
-	git         *git.Service
-	databases   *database.Service
 	ollama      *ollama.Service
-	ports       *ports.Lister
 	tunnels     *ports.Tunnels
 	browser     *ports.Browser
-	disk        *disk.Service
-	security    *security.Service
 	updates     *update.Service
-	diag        *diag.Service
 	// sync is the davish.app sign-in; idle unless sync is turned on.
 	sync *davsync.Auth
 	// syncKeys turns sync on and unlocks it on this computer.
@@ -163,28 +138,18 @@ func New(version string) (*App, error) {
 	transport := conn.TransportSource(a.conns)
 	runner := audit.NewRunner(transport, a.audit)
 	runner.LogTo(log)
-	a.files = fs.New(transport, runner, log)
+	a.hostApps = newHostApps(transport, runner, a.audit, emitter{a}, log)
 	a.media = media.New(a.conns, a.lock, log)
 	// The emitter passes it every event, so it forgets a password when the
 	// session ends.
 	a.sudo = sudo.New(runner)
 	a.files.UseRoot(a.sudo)
-	a.services = svc.New(runner)
 	a.services.UseRoot(a.sudo)
-	a.docker = docker.New(runner)
-	a.docker.UseConns(transport)
 	a.docker.UseRoot(a.sudo)
-	a.cron = cron.New(runner, transport)
 	a.cron.UseRoot(a.sudo)
-	a.nginx = nginx.New(runner, transport, emitter{a})
 	a.nginx.UseRoot(a.sudo)
-	a.nginx.UseEngine(a.docker)
 	a.keys = sshkeys.New(a.conns, runner)
-	a.packages = packages.New(runner, emitter{a})
 	a.fleet = fleet.New(a.terms, a.audit, emitter{a}, log)
-	a.git = git.New(runner)
-	a.shortcuts = shortcut.New(a.files, a.audit)
-	a.databases = database.New(runner)
 	a.databases.UseRoot(a.sudo)
 	a.databases.UseLogins(a.secrets)
 	a.ollama = ollama.New(a.conns, runner, a.audit, emitter{a}, ollama.Options{})
@@ -192,18 +157,13 @@ func New(version string) (*App, error) {
 	// The app replaced by the last update is no longer needed.
 	update.Cleanup(goruntime.GOOS, os.Executable)
 	a.updates = update.New(version, emitter{a}, log, update.Options{})
-	a.ports = ports.NewLister(runner)
-	a.disk = disk.New(runner, a.files)
 	a.disk.UseRoot(a.sudo)
-	a.security = security.New(runner)
 	a.security.UseRoot(a.sudo)
 	a.security.UseKeys(a.conns)
-	a.diag = diag.New(runner, a.conns)
 	a.tunnels = ports.NewTunnels(a.conns, emitter{a}, log)
 	a.browser = ports.NewBrowser(a.conns, log)
 	a.logs = logs.New(a.conns, a.audit, emitter{a}, log)
 	a.logs.UseRoot(a.sudo)
-	a.logSearch = logs.NewSearcher(runner)
 	if a.transfers, err = transfer.New(a.conns, emitter{a}, log, transfer.Options{}); err != nil {
 		return nil, err
 	}

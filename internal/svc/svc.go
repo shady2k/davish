@@ -10,7 +10,6 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
-	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -28,9 +27,8 @@ type Unit struct {
 
 // Service talks to systemd on each server.
 type Service struct {
-	run       audit.CommandRunner
-	root      Root
-	transport conn.TransportSource
+	run  audit.CommandRunner
+	root Root
 }
 
 // New creates the service.
@@ -60,39 +58,11 @@ func (s *Service) asRoot(ctx context.Context, serverID, line string, refused err
 	return checkExit(res)
 }
 
-// UnitFormat identifies one of the supported systemctl list-units formats.
-type UnitFormat string
-
-// The formats accepted by the service listing operation.
-const (
-	UnitsJSON  UnitFormat = "json"
-	UnitsPlain UnitFormat = "plain"
-)
-
-// List returns the server's service units sorted by name.
+// List returns the server's service units sorted by name. It asks for JSON
+// (systemd 245+) and falls back to the plain table on older systems.
 func (s *Service) List(ctx context.Context, serverID string) ([]Unit, error) {
-	return listUnits(ctx, func(ctx context.Context, format UnitFormat) (audit.Result, error) {
-		if s.transport != nil {
-			return s.exec(ctx, serverID, conn.SystemdListUnits{Format: string(format)})
-		}
-		return s.run.Run(ctx, serverID, app, ListCommand(format))
-	})
-}
-
-// ListCommand builds one of the fixed read-only systemctl commands.
-func ListCommand(format UnitFormat) shellx.Command {
-	args := []string{"list-units", "--type=service", "--all", "--no-pager"}
-	if format == UnitsJSON {
-		args = append(args, "--output=json")
-	} else {
-		args = append(args, "--plain", "--no-legend")
-	}
-	return shellx.Cmd("systemctl", args...)
-}
-
-// listUnits asks for JSON (systemd 245+) and falls back to a plain table on older systems.
-func listUnits(ctx context.Context, read func(context.Context, UnitFormat) (audit.Result, error)) ([]Unit, error) {
-	res, err := read(ctx, UnitsJSON)
+	base := []string{"list-units", "--type=service", "--all", "--no-pager"}
+	res, err := s.run.Run(ctx, serverID, app, shellx.Cmd("systemctl", append(base, "--output=json")...))
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +73,7 @@ func listUnits(ctx context.Context, read func(context.Context, UnitFormat) (audi
 	if err != nil {
 		// Before 245, --output only applied to journal lines and the
 		// table was printed anyway.
-		res, err = read(ctx, UnitsPlain)
+		res, err = s.run.Run(ctx, serverID, app, shellx.Cmd("systemctl", append(base, "--plain", "--no-legend")...))
 		if err != nil {
 			return nil, err
 		}

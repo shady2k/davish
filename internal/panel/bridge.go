@@ -24,8 +24,6 @@ import (
 const (
 	bridgeVersion = "davish-panel-v4"
 	execOp        = "exec"
-	systemdAct    = "systemd.act"
-	systemdRemove = "systemd.remove"
 	maxFrame      = 2 << 20
 	// Keep draining briefly after an HTTP timeout. This adapter serializes
 	// concurrent finite exchanges, so retire the socket if this expires.
@@ -145,7 +143,8 @@ func (b *bridge) receive(scan *bufio.Scanner) {
 			return
 		}
 		switch head.Op {
-		case execOp:
+		case execOp, "file.home", "file.stat", "file.lstat", "file.list", "file.read",
+			"file.readlink", "file.write", "file.access", "file.mkdir", "file.rename":
 			select {
 			case b.frames <- bytes.Clone(frame):
 			default:
@@ -211,90 +210,101 @@ func bridgeOffline() error {
 	return apperr.New(apperr.ConnNotConnected, "panel connection lost")
 }
 
-type execRequest struct {
-	Op     string `json:"op"`
-	ID     uint32 `json:"id"`
-	Action string `json:"action"`
-	Args   any    `json:"args"`
+type finiteRequest struct {
+	Op   string `json:"op"`
+	ID   uint32 `json:"id"`
+	Args any    `json:"args"`
 }
 
-func (b *bridge) exec(ctx context.Context, action string, args any) (conn.ExecResult, error) {
+func (b *bridge) exec(ctx context.Context, args execArguments) (conn.ExecResult, error) {
+	var result conn.ExecResult
+	err := b.request(ctx, finiteRequest{Op: execOp, Args: args}, func(frame []byte, id uint32) error {
+		var err error
+		result, err = b.execResult(frame, id)
+		return err
+	})
+	if err != nil {
+		return conn.ExecResult{}, err
+	}
+	return result, nil
+}
+
+func (b *bridge) request(ctx context.Context, request finiteRequest, decode func([]byte, uint32) error) error {
 	select {
 	case b.slot <- struct{}{}:
 	case <-ctx.Done():
-		return conn.ExecResult{}, ctx.Err()
+		return ctx.Err()
 	case <-b.ctx.Done():
-		return conn.ExecResult{}, bridgeOffline()
+		return bridgeOffline()
 	case <-b.done:
-		return conn.ExecResult{}, bridgeOffline()
+		return bridgeOffline()
 	}
 	if err := ctx.Err(); err != nil {
 		<-b.slot
-		return conn.ExecResult{}, err
+		return err
 	}
-	type reply struct {
-		result conn.ExecResult
-		err    error
-	}
-	result := make(chan reply, 1)
-	// Keep the slot until the reply has been consumed, even when its HTTP
-	// request has ended. The next caller cannot see the late frame.
+	result := make(chan error, 1)
+	// Retain the slot until the terminal reply is consumed, even if its
+	// HTTP caller has already gone away.
 	go func() {
 		defer func() { <-b.slot }()
-		id := b.nextRequestID()
-		if id == 0 {
-			result <- reply{err: bridgeOffline()}
+		request.ID = b.nextRequestID()
+		if request.ID == 0 {
+			result <- bridgeOffline()
 			return
 		}
-		res, err := b.exchange(ctx, execRequest{execOp, id, action, args})
-		result <- reply{res, err}
+		frame, err := b.exchange(ctx, request)
+		if err == nil {
+			err = decode(frame, request.ID)
+		}
+		result <- err
 	}()
 	select {
 	case <-ctx.Done():
-		return conn.ExecResult{}, ctx.Err()
-	case r := <-result:
-		if err := ctx.Err(); err != nil {
-			return conn.ExecResult{}, err
+		return ctx.Err()
+	case err := <-result:
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		return r.result, r.err
+		return err
 	}
 }
 
-func (b *bridge) exchange(ctx context.Context, request execRequest) (conn.ExecResult, error) {
+func (b *bridge) exchange(ctx context.Context, request finiteRequest) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
-		return conn.ExecResult{}, err
+		return nil, err
 	}
 	select {
 	case <-b.ctx.Done():
-		return conn.ExecResult{}, bridgeOffline()
+		return nil, bridgeOffline()
 	case <-b.done:
-		return conn.ExecResult{}, bridgeOffline()
+		return nil, bridgeOffline()
 	default:
 	}
 	if err := b.send(request); err != nil {
-		return conn.ExecResult{}, err
+		return nil, err
 	}
 	// The launcher owns the deadline for approval and execution. The
 	// short read watchdog must never cut the bridge during confirmation.
 	var deadline <-chan time.Time
-	if request.Action != systemdAct && request.Action != systemdRemove {
+	if !approvalAllowed(ctx) {
 		timer := time.NewTimer(execReplyTimeout)
 		defer timer.Stop()
 		deadline = timer.C
 	}
 	select {
 	case <-b.ctx.Done():
-		return conn.ExecResult{}, bridgeOffline()
+		return nil, bridgeOffline()
 	case <-b.done:
-		return conn.ExecResult{}, bridgeOffline()
+		return nil, bridgeOffline()
 	case <-deadline:
 		// Finite dispatch has stopped responding. Retire the wire but
 		// keep HTTP available to show the existing connection error.
 		_ = b.wire.SetReadDeadline(time.Now())
 		<-b.done
-		return conn.ExecResult{}, bridgeOffline()
+		return nil, bridgeOffline()
 	case frame := <-b.frames:
-		return b.execResult(frame, request.ID)
+		return frame, nil
 	}
 }
 

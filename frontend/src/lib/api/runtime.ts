@@ -17,6 +17,7 @@ export const isDemo =
   typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo')
 
 export const hasRuntime = typeof window !== 'undefined' && 'runtime' in window && !isDemo
+export const hasHostBindings = hasRuntime || import.meta.env.MODE === 'panel'
 
 /** lang carries the UI language over, since demo mode does not read settings.json. */
 export function startDemo(lang: string) {

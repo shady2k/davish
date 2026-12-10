@@ -25,7 +25,7 @@ import {
   type SQLiteRows,
 } from '../../lib/api/database'
 import { tunnelStart } from '../../lib/api/ports'
-import { hasRuntime } from '../../lib/api/runtime'
+import { hasHostBindings } from '../../lib/api/runtime'
 
 let demo: DBEngine[] = [
   {
@@ -172,7 +172,7 @@ function demoQuery(table: string, offset: number, query: SQLiteQuery): SQLiteRow
 
 const q = (kind: DBKind, n: string) => (kind === 'mysql' ? `\`${n}\`` : `"${n}"`)
 
-export const backend = hasRuntime
+export const backend = hasHostBindings
   ? {
       list: databaseList,
       createSQL: databaseCreateSQL,

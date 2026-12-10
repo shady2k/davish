@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"davish/internal/conn"
-	"davish/internal/svc"
 )
 
 const (
@@ -31,15 +30,12 @@ type panel struct {
 	streams                     map[string]http.HandlerFunc
 }
 
-// Each factory mounts only the selected applet's binding surface.
-var modules = map[string]func(*panel, conn.TransportSource){
+// Streams and local computations keep their existing request lifetimes.
+var specialModules = map[string]func(*panel, conn.TransportSource){
 	"monitor": mountMonitor,
 	"deploy":  mountDeploy,
 	"ollama": func(p *panel, _ conn.TransportSource) {
 		p.unavailable = "ollama-dial"
-	},
-	services: func(p *panel, source conn.TransportSource) {
-		p.bindings = serviceBindings(svc.NewWithTransport(source), panelHostID)
 	},
 	logModule: mountLogs,
 }
@@ -50,8 +46,8 @@ func Serve(ctx context.Context, host, module, origin, theme, socket, token strin
 	if strings.TrimSpace(host) == "" {
 		return errors.New("panel requires a host label")
 	}
-	mount, available := modules[module]
-	if !available {
+	mount := specialModules[module]
+	if _, available := hostBindings[module]; mount == nil && !available {
 		return errors.New("module unavailable in the panel")
 	}
 	if !validOrigin(origin) {
@@ -67,8 +63,18 @@ func Serve(ctx context.Context, host, module, origin, theme, socket, token strin
 		return err
 	}
 	p := panel{host: host, module: module, origin: origin, theme: theme, local: b.local}
-	mount(&p, b.transportSource())
+	bindHost(&p, b.transportSource(), mount)
 	return p.serve(ctx, assets, ready)
+}
+
+func bindHost(p *panel, source conn.TransportSource, mount func(*panel, conn.TransportSource)) {
+	if mount != nil {
+		mount(p, source)
+	}
+	if p.bindings == nil {
+		p.bindings = make(map[string]binding)
+	}
+	mountHostBindings(p, source)
 }
 
 func validOrigin(origin string) bool {

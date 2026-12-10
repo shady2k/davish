@@ -23,13 +23,11 @@ type TransportFor func(serverID string) Transport
 // Transport selects the server using the wrapped function.
 func (f TransportFor) Transport(id string) Transport { return f(id) }
 
-// ExecRequest supplies one typed Action for the bound host, or one of Argv
-// and Line for standalone command execution.
+// ExecRequest supplies either argv or a command line rendered by the caller.
 type ExecRequest struct {
-	Action ExecAction
-	Argv   []string
-	Line   string
-	Stdin  []byte
+	Argv  []string
+	Line  string
+	Stdin []byte
 }
 
 // ExecResult is returned only for a complete command response. A nonzero
@@ -59,6 +57,15 @@ type FileOps interface {
 type FileVersion struct {
 	ModTime int64
 	Size    int64
+	// Content is an opaque host-issued version of the bytes observed.
+	Content string
+}
+
+// VersionedFileOps commits against the provider that returned the content
+// version. An empty expected version requires an absent destination.
+type VersionedFileOps interface {
+	Commit(ctx context.Context, path string, data []byte, expected string, backup bool) (info FileInfo, backupPath string, err error)
+	CheckWritable(context.Context, string) (bool, error)
 }
 
 // FileInfo describes the path without exposing the transport client.
@@ -87,8 +94,10 @@ type ReadOptions struct {
 // FilesFor returns the selected host's file capability.
 func FilesFor(source TransportSource, id string) (FileOps, error) {
 	if source != nil {
-		if ops := source.Transport(id).SFTP(); ops != nil {
-			return ops, nil
+		if transport := source.Transport(id); transport != nil {
+			if ops := transport.SFTP(); ops != nil {
+				return ops, nil
+			}
 		}
 	}
 	return nil, ErrUnsupported

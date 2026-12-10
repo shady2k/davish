@@ -84,7 +84,7 @@ func lsMode(mode uint32) string {
 }
 
 func entryFromTransport(info conn.FileInfo) Entry {
-	e := Entry{Name: info.Name, Path: info.Path, Size: info.Version.Size, ModTime: info.Version.ModTime}
+	e := Entry{Name: info.Name, Path: info.Path, Size: info.Version.Size, ModTime: info.Version.ModTime, Version: info.Version.Content}
 	if st := info.POSIX; st != nil {
 		e.UID, e.GID = st.UID, st.GID
 		e.Perm, e.Mode, e.Kind = st.Mode&0o7777, lsMode(st.Mode), kindOf(st.Mode)

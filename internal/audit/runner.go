@@ -58,8 +58,12 @@ func (r *Runner) RunInput(ctx context.Context, serverID, app, line string, stdin
 }
 
 func (r *Runner) exec(ctx context.Context, serverID, app, line string, req conn.ExecRequest) (Result, error) {
+	transport := r.transport.Transport(serverID)
+	if transport == nil {
+		return Result{}, conn.ErrUnsupported
+	}
 	start := time.Now()
-	res, err := r.transport.Transport(serverID).Exec(ctx, req)
+	res, err := transport.Exec(ctx, req)
 	exit := res.Exit
 	if err != nil {
 		exit = -1

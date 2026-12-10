@@ -33,7 +33,7 @@ func (s *Service) Journal(ctx context.Context, serverID, unit string) (Journal, 
 		return Journal{}, err
 	}
 	cmd := journalCommand(unit)
-	res, err := s.readJournal(ctx, serverID, unit, cmd)
+	res, err := s.run.Run(ctx, serverID, app, cmd)
 	if err != nil {
 		return Journal{}, err
 	}

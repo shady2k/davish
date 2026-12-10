@@ -1,5 +1,5 @@
 // The security call, or demo data in the plain browser preview.
-import { hasRuntime } from '../../lib/api/runtime'
+import { hasHostBindings } from '../../lib/api/runtime'
 import {
   securityApply,
   securityDisablePassword,
@@ -170,7 +170,7 @@ function demoSetPassword(off: boolean) {
   return new Promise<void>((r) => setTimeout(r, 600))
 }
 
-export const backend = hasRuntime
+export const backend = hasHostBindings
   ? {
       report: securityReport,
       plan: securityPlan,

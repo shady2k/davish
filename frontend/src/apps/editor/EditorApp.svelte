@@ -17,7 +17,7 @@
     type SaveOpts,
     type SaveResult,
   } from '../../lib/api/files'
-  import { hasRuntime } from '../../lib/api/runtime'
+  import { hasHostBindings } from '../../lib/api/runtime'
   import { t } from '../../lib/i18n'
   import { useCommands } from '../../lib/keys/handlers.svelte'
   import { servers } from '../../lib/stores/servers.svelte'
@@ -144,7 +144,7 @@
     if (!tab) return
     tab.state = 'loading'
     try {
-      const [text, access] = hasRuntime
+      const [text, access] = hasHostBindings
         ? await Promise.all([readText(tab), filesAccess(win.serverID, tab.path)])
         : [mockRead(tab.path), mockAccess(tab.path)]
       tab.access = access
@@ -223,7 +223,7 @@
   async function save(tab: Tab, overwrite = false): Promise<boolean> {
     const view = views[tab.id]
     if (tab.state !== 'ready' || !view || tab.saving || readOnly(tab)) return false
-    if (!hasRuntime) {
+    if (!hasHostBindings) {
       tab.dirty = false
       tab.notice = { text: t.editor.saved }
       return true
@@ -233,7 +233,9 @@
     try {
       const data = new TextEncoder().encode(view.getText())
       const expect =
-        overwrite || !tab.file ? undefined : { modTime: tab.file.modTime, size: tab.file.size }
+        (overwrite && import.meta.env.MODE !== 'panel') || !tab.file
+          ? undefined
+          : { modTime: tab.file.modTime, size: tab.file.size, version: tab.file.version }
       const opts: SaveOpts = { backup: backupFor(tab.path, settings.editorBackup), expect }
       const res = tab.asRoot
         ? await saveAsRoot(tab, data, opts)

@@ -22,6 +22,7 @@ export interface Entry {
   modTime: number
   uid: number
   gid: number
+  version?: string
 }
 
 export interface RemovePlan extends Entry {
@@ -142,7 +143,7 @@ export const filesSave = (
   opts: {
     backup: boolean
     /** The file as it was opened; saving fails with FS_CHANGED if the server copy differs. */
-    expect?: { modTime: number; size: number }
+    expect?: { modTime: number; size: number; version?: string }
   },
 ): Promise<SaveResult> =>
   App.FilesSave(

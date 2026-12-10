@@ -10,7 +10,6 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/conn"
-	"davish/internal/svc"
 )
 
 const panelBindingTimeout = 30 * time.Second
@@ -18,50 +17,6 @@ const panelBindingTimeout = 30 * time.Second
 type binding struct {
 	arity int
 	call  func(context.Context, []json.RawMessage) (any, error)
-}
-
-func stringBinding(arity int, call func(context.Context, []string) (any, error)) binding {
-	return binding{arity, func(ctx context.Context, raw []json.RawMessage) (any, error) {
-		args := make([]string, len(raw))
-		for i, value := range raw {
-			var arg *string
-			if json.Unmarshal(value, &arg) != nil || arg == nil {
-				return nil, apperr.New(apperr.InvalidInput, "invalid panel binding arguments")
-			}
-			args[i] = *arg
-		}
-		return call(ctx, args)
-	}}
-}
-
-func serviceBindings(service *svc.Service, host string) map[string]binding {
-	return map[string]binding{
-		"ServicesList": stringBinding(0, func(ctx context.Context, _ []string) (any, error) {
-			units, err := service.List(ctx, host)
-			if units == nil && err == nil {
-				units = []svc.Unit{}
-			}
-			return units, err
-		}),
-		"ServicesStatus": stringBinding(1, func(ctx context.Context, args []string) (any, error) {
-			return service.Status(ctx, host, args[0])
-		}),
-		"ServicesJournal": stringBinding(1, func(ctx context.Context, args []string) (any, error) {
-			return service.Journal(ctx, host, args[0])
-		}),
-		"ServicesPlan": stringBinding(2, func(_ context.Context, args []string) (any, error) {
-			return svc.PlanAction(args[0], args[1])
-		}),
-		"ServicesAct": stringBinding(2, func(ctx context.Context, args []string) (any, error) {
-			return nil, service.Act(ctx, host, args[0], args[1])
-		}),
-		"ServicesPlanRemove": stringBinding(1, func(ctx context.Context, args []string) (any, error) {
-			return service.PlanRemove(ctx, host, args[0])
-		}),
-		"ServicesRemove": stringBinding(2, func(ctx context.Context, args []string) (any, error) {
-			return nil, service.Remove(ctx, host, args[0], args[1])
-		}),
-	}
 }
 
 func (p *panel) callBinding(w http.ResponseWriter, r *http.Request, name string) {
@@ -75,16 +30,17 @@ func (p *panel) callBinding(w http.ResponseWriter, r *http.Request, name string)
 		return
 	}
 	var raw []json.RawMessage
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxFrame))
 	if d.Decode(&raw) != nil || raw == nil || len(raw) != binding.arity || d.Decode(new(any)) != io.EOF {
 		writeJSON(w, http.StatusBadRequest, apperr.New(apperr.InvalidInput, "invalid panel binding arguments"))
 		return
 	}
 	ctx := r.Context()
 	switch name {
-	case "ServicesAct", "ServicesRemove":
+	case "ServicesAct", "ServicesRemove", "FilesSave", "FilesCreate", "FilesMkdir", "FilesRename":
 		// Approval runs on the launcher. Keep the HTTP request alive
 		// until its authoritative reply or the frame is closed.
+		ctx = context.WithValue(ctx, approvalContextKey{}, true)
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	default:
 		var cancel context.CancelFunc
@@ -94,7 +50,13 @@ func (p *panel) callBinding(w http.ResponseWriter, r *http.Request, name string)
 	value, err := binding.call(ctx, raw)
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Second))
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, apperr.Format(bindingError(err)))
+		failure := bindingError(err)
+		var appError *apperr.Error
+		status := http.StatusBadGateway
+		if errors.As(failure, &appError) && appError.Code == apperr.InvalidInput {
+			status = http.StatusBadRequest
+		}
+		writeJSON(w, status, apperr.Format(failure))
 		return
 	}
 	writeJSON(w, http.StatusOK, value)

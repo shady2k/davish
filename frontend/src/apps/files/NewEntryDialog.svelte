@@ -1,7 +1,7 @@
 <script lang="ts">
   import { toUserError } from '../../lib/api/errors'
   import { filesCreate, filesMkdir } from '../../lib/api/files'
-  import { hasRuntime } from '../../lib/api/runtime'
+  import { hasHostBindings } from '../../lib/api/runtime'
   import { t } from '../../lib/i18n'
   import Dialog from '../../lib/ui/Dialog.svelte'
   import { renameProblem } from './actions'
@@ -34,7 +34,7 @@
   const problem = $derived(renameProblem('', name))
 
   async function create(path: string, trimmed: string) {
-    if (!hasRuntime) mockCreate(dir ?? '/', trimmed, kind === 'folder')
+    if (!hasHostBindings) mockCreate(dir ?? '/', trimmed, kind === 'folder')
     else if (kind === 'folder') await filesMkdir(serverID, path)
     else await filesCreate(serverID, path)
   }

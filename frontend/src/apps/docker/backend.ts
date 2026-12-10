@@ -28,7 +28,7 @@ import {
   type Runtime,
   type Runtimes,
 } from '../../lib/api/docker'
-import { hasRuntime } from '../../lib/api/runtime'
+import { hasHostBindings } from '../../lib/api/runtime'
 import {
   mockAct,
   mockImage,
@@ -56,7 +56,7 @@ import {
 
 const DOCKER: Runtime = { bin: 'docker', podman: false }
 
-export const backend = hasRuntime
+export const backend = hasHostBindings
   ? {
       list: dockerList,
       stats: dockerStats,
