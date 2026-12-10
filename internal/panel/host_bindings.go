@@ -18,8 +18,6 @@ var hostBindings = map[string]string{
 	"monitor": `MonitorProcesses@ MonitorGPUProcesses@ MonitorSystemInfo@`,
 	"keys": `KeysAuthorized@ KeysPlanAdd@ KeysAdd@ KeysPlanRemove@ KeysRemove@
 		KeysServer@ KeysPlanCreate@ KeysCreate@ KeysPlanGitTest@ KeysGitTest@`,
-	"ollama": `OllamaFind@ OllamaVersion@ OllamaModels@ OllamaPullLine OllamaPull@
-		OllamaPulls@ OllamaCancelPull OllamaDeleteLine OllamaDelete@ OllamaChat@ OllamaStopChat`,
 	"services": `ServicesList@ ServicesStatus@ ServicesJournal@ ServicesPlan
 		ServicesAct@ ServicesPlanRemove@ ServicesRemove@`,
 	"docker": `DockerList@ DockerStats@ DockerInspect@ DockerLogs@ DockerDiskUse@
@@ -57,7 +55,7 @@ func mountHostBindings(ctx context.Context, p *panel, source conn.TransportSourc
 	if p.unavailable != "" {
 		return
 	}
-	appFor := app.PanelBindings(ctx, source, p.module == "ollama" && p.local, p.monitor, p.media)
+	appFor := app.PanelBindings(ctx, source, p.monitor, p.media)
 	for _, key := range strings.Fields(hostBindings[p.module]) {
 		name := strings.TrimSuffix(key, "@")
 		p.bindings[name] = bindHostMethod(appFor, name, key != name)

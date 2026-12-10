@@ -62,9 +62,6 @@ type chatLine struct {
 // the reply's stream; ollama:chat events carry the reply. Nothing is kept,
 // and nothing goes to the Command log: a chat changes nothing on the server.
 func (s *Service) Chat(serverID, host string, port int, model string, messages []ChatMessage) (string, error) {
-	if s.panel {
-		return "", panelStreamingUnavailable()
-	}
 	if err := checkAddr(host, port); err != nil {
 		return "", err
 	}

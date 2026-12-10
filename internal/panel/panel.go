@@ -41,9 +41,10 @@ var specialModules = map[string]func(*panel, conn.TransportSource){
 	"monitor": mountMonitor,
 	"deploy":  mountDeploy,
 	"ollama": func(p *panel, _ conn.TransportSource) {
-		if !p.local {
-			p.unavailable = "ollama-dial"
-		}
+		p.unavailable = "ollama-dial"
+	},
+	"widgets": func(p *panel, _ conn.TransportSource) {
+		p.unavailable = "widgets-desktop"
 	},
 	logModule: mountLogs,
 }
@@ -84,7 +85,6 @@ func bindHost(ctx context.Context, p *panel, source conn.TransportSource, mount 
 	}
 	if p.module == "files" {
 		p.media = media.New(source, &lock.Service{}, slog.Default())
-		p.bindings["TransferUploadFile"] = uploadBinding(source)
 	}
 	mountHostBindings(ctx, p, source)
 }

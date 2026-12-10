@@ -23,8 +23,6 @@
   import {
     registerDropTarget,
     transferCopy,
-    pickPanelFiles,
-    uploadPanelFile,
     transferDownload,
     transferPickFiles,
     transferPickFolder,
@@ -81,7 +79,7 @@
   import { type DropTarget, dropTargetAt, homes } from './remotes.svelte'
   import UploadConflictDialog, { type Answer } from './UploadConflictDialog.svelte'
 
-  let { win, embedded }: AppProps = $props()
+  let { win }: AppProps = $props()
 
   const ctx = getWindowContext()
 
@@ -159,7 +157,7 @@
   )
   const title = $derived(cwd === null ? (server?.name ?? '') : baseName(cwd))
   const busy = $derived(summarize(transfers.list, win.serverID))
-  const canTransfer = $derived((hasRuntime || embedded) && connected && cwd !== null)
+  const canTransfer = $derived(hasRuntime && connected && cwd !== null)
 
   interface Place {
     label: string
@@ -415,7 +413,7 @@
   /** Uploads local paths into the folder on screen, asking about name clashes one by one. */
   async function upload(locals: string[]) {
     const dir = cwd
-    if (!hasRuntime || !canTransfer || dir === null || locals.length === 0) return
+    if (!canTransfer || dir === null || locals.length === 0) return
     const id = win.serverID
     try {
       const items = await transferPlanUpload(id, dir, locals)
@@ -437,23 +435,7 @@
   }
 
   async function pickAndUpload(folder: boolean) {
-    const dir = cwd
-    if (!canTransfer || dir === null) return
-    if (embedded) {
-      if (folder) {
-        error = 'Folder uploads require the desktop file transfer interface.'
-        return
-      }
-      try {
-        const picked = await pickPanelFiles()
-        if (picked.length === 0) return
-        for (const file of picked) await uploadPanelFile(dir, file)
-        if (cwd === dir) await show(dir)
-      } catch (e) {
-        error = toUserError(e).message
-      }
-      return
-    }
+    if (!canTransfer) return
     try {
       const picked = folder
         ? [await transferPickFolder(t.files.pickFolder)].filter(Boolean)
@@ -466,10 +448,6 @@
 
   async function download() {
     if (!canTransfer || selected === null) return
-    if (embedded) {
-      error = 'Downloads require permission from the embedding application.'
-      return
-    }
     try {
       transfers.add(await transferDownload(win.serverID, [selected]))
       error = ''

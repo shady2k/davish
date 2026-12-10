@@ -17,7 +17,6 @@ import (
 	"davish/internal/logs"
 	"davish/internal/media"
 	"davish/internal/nginx"
-	"davish/internal/ollama"
 	"davish/internal/packages"
 	"davish/internal/ports"
 	"davish/internal/security"
@@ -29,7 +28,6 @@ import (
 
 type hostApps struct {
 	keys      *sshkeys.Service
-	ollama    *ollama.Service
 	files     *fs.Service
 	shortcuts *shortcut.Service
 	services  *svc.Service
@@ -77,14 +75,10 @@ func newHostApps(source conn.TransportSource, runner *audit.Runner, journal *aud
 
 // PanelBindings supplies request-scoped receivers sharing the host services.
 // The launcher owns the selected connection, authorization and audit journal.
-func PanelBindings(ctx context.Context, source conn.TransportSource, localOllama bool, monitor *sysmon.Service, media *media.Server) func(context.Context) *App {
+func PanelBindings(ctx context.Context, source conn.TransportSource, monitor *sysmon.Service, media *media.Server) func(context.Context) *App {
 	runner := audit.NewRunner(source, nil)
 	emit := discardHostEvents{}
 	apps := newHostApps(source, runner, nil, emit, slog.Default(), nil)
-	if localOllama {
-		apps.ollama = ollama.NewPanel(runner, emit)
-		context.AfterFunc(ctx, apps.ollama.Close)
-	}
 	unlocked := &lock.Service{}
 	return func(ctx context.Context) *App {
 		return &App{ctx: audit.WithLauncherDeadline(ctx), hostApps: apps, lock: unlocked, sysmon: monitor, media: media}

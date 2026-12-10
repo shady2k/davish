@@ -20,9 +20,6 @@ func (s *Service) do(ctx context.Context, serverID, host string, port int, metho
 	if err := checkAddr(host, port); err != nil {
 		return nil, err
 	}
-	if s.panel {
-		return s.panelRequest(ctx, serverID, host, port, method, path, body)
-	}
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)

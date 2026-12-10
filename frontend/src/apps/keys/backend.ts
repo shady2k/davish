@@ -18,6 +18,8 @@ import {
 import { hasHostBindings } from '../../lib/api/runtime'
 import * as mock from './mock'
 
+const inPanel = import.meta.env.MODE === 'panel'
+
 export const backend = hasHostBindings
   ? {
       authorized: keysAuthorized,
@@ -30,7 +32,7 @@ export const backend = hasHostBindings
       create: keysCreate,
       planGitTest: keysPlanGitTest,
       gitTest: keysGitTest,
-      local: keysLocal,
+      local: inPanel ? async () => [] : keysLocal,
       generateLocal: keysGenerateLocal,
     }
   : {

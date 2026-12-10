@@ -59,6 +59,7 @@ type App struct {
 	sudo        *sudo.Keeper
 	logs        *logs.Service
 	lock        *lock.Service
+	ollama      *ollama.Service
 	fleet       *fleet.Service
 	tunnels     *ports.Tunnels
 	browser     *ports.Browser

@@ -86,11 +86,8 @@ func (s *Service) Delete(ctx context.Context, serverID, host string, port int, m
 		return err
 	}
 	start := time.Now()
-	if !s.panel {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, s.opt.ReadTimeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(ctx, s.opt.ReadTimeout)
+	defer cancel()
 	err = s.send(ctx, serverID, host, port, http.MethodDelete, "/api/delete", modelBody{Model: model})
 	s.record(serverID, line, start, err)
 	return err
@@ -149,9 +146,6 @@ func (s *Service) record(serverID, line string, start time.Time, err error) {
 		exit = -1
 	case err != nil:
 		exit = 1
-	}
-	if s.log == nil {
-		return
 	}
 	s.log.Add(audit.Entry{
 		Time: start.UnixMilli(), ServerID: serverID, App: app, Command: line,

@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { lang, t } from '../../lib/i18n'
-  import { desktopActionUnavailable } from '../../lib/i18n/panel'
+  import { t } from '../../lib/i18n'
   import { openApp } from '../../lib/shell/menuModel.svelte'
   import { settings } from '../../lib/stores/settings.svelte'
   import { ui } from '../../lib/stores/ui.svelte'
@@ -16,7 +15,7 @@
   import { wm } from '../../lib/wm/windowManager.svelte'
   import type { AppProps } from '../types'
 
-  let { win, embedded }: AppProps = $props()
+  let { win }: AppProps = $props()
 
   const w = t.widgets
 
@@ -40,9 +39,7 @@
 </TitleBar>
 
 <div class="body">
-  {#if embedded}
-    <Empty icon="widgets" title={win.title} hint={desktopActionUnavailable[lang]} />
-  {:else if !on}
+  {#if !on}
     <Empty icon="widgets" title={w.offTitle} hint={w.offHint} />
     <div class="center">
       <button class="btn" onclick={() => openApp('settings')}>{w.openSettings}</button>
