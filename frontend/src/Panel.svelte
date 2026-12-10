@@ -19,9 +19,6 @@
   } = $props()
 
   const activeTheme = $derived($theme ?? app.theme)
-  $effect(() => {
-    document.documentElement.dataset.theme = activeTheme
-  })
 
   const win = untrack((): WindowState => ({
     id: 'panel',

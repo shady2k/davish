@@ -29,8 +29,8 @@ and socket for each frame.
 
 ## Appearance
 
-Pass `--theme light` or `--theme dark` to set the initial palette. To update
-an open frame, send `{ type: "davish-panel.theme", theme: "dark" }` or its
+Set `DAVISH_PANEL_THEME` to `light` or `dark` in the child environment for
+the initial palette. To update an open frame, send `{ type: "davish.panel.theme", theme: "dark" }` or its
 light equivalent with `frame.contentWindow.postMessage`. Use the origin of
 the bootstrap URL as the target. The frame accepts updates from its parent
 and applies them without reloading the applet.

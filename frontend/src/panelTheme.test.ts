@@ -12,13 +12,13 @@ describe('embedded theme', () => {
   it('accepts light and dark updates from the launcher', () => {
     for (const theme of ['light', 'dark']) {
       expect(
-        launcherTheme(message(parent, origin, { type: 'davish-panel.theme', theme }), parent, origin),
+        launcherTheme(message(parent, origin, { type: 'davish.panel.theme', theme }), parent, origin),
       ).toBe(theme)
     }
   })
 
   it('rejects updates from other windows, origins, and message types', () => {
-    const update = { type: 'davish-panel.theme', theme: 'dark' }
+    const update = { type: 'davish.panel.theme', theme: 'dark' }
     expect(launcherTheme(message(sibling, origin, update), parent, origin)).toBeUndefined()
     expect(
       launcherTheme(message(parent, 'https://elsewhere.example', update), parent, origin),
@@ -35,7 +35,7 @@ describe('embedded theme', () => {
   it('accepts an opaque launcher origin for a desktop scheme', () => {
     expect(
       launcherTheme(
-        message(parent, 'null', { type: 'davish-panel.theme', theme: 'dark' }),
+        message(parent, 'null', { type: 'davish.panel.theme', theme: 'dark' }),
         parent,
         'wails://localhost',
       ),

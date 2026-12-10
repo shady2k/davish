@@ -7,7 +7,7 @@ import './lib/styles/glass.css'
 import './lib/styles/controls.css'
 
 import { mount } from 'svelte'
-import { writable } from 'svelte/store'
+import { get, writable } from 'svelte/store'
 
 import type { Unit } from './lib/api/services'
 import { lang, loadLang, t } from './lib/i18n'
@@ -31,6 +31,9 @@ interface Bootstrap {
 }
 
 const theme = writable<PanelTheme | undefined>()
+theme.subscribe((next) => {
+  if (next) document.documentElement.dataset.theme = next
+})
 const bootstrap = read<Bootstrap>('./api/panel')
 window.addEventListener('message', (event) => {
   if (event.source !== window.parent) return
@@ -54,6 +57,7 @@ try {
   const { getApp, loadApp } = await import('./apps/registry')
   const app = getApp(module)
   if (!app) throw new Error('module unavailable')
+  if (!get(theme)) theme.set(app.theme)
   const [{ default: Panel }, component] = await Promise.all([
     import('./Panel.svelte'),
     loadApp(app),

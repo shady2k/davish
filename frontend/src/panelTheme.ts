@@ -16,7 +16,7 @@ export function launcherTheme(
   }
   const data = event.data
   if (typeof data !== 'object' || data === null || !('type' in data) || !('theme' in data)) return
-  if (data.type === 'davish-panel.theme' && (data.theme === 'light' || data.theme === 'dark')) {
+  if (data.type === 'davish.panel.theme' && (data.theme === 'light' || data.theme === 'dark')) {
     return data.theme
   }
 }
