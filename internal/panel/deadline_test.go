@@ -104,7 +104,7 @@ func TestHTTPRefreshReportsLostBridgeWhenPeerNeverReplies(t *testing.T) {
 	ready := make(chan string, 1)
 	stopped := make(chan error, 1)
 	go func() {
-		stopped <- Serve(ctx, "host", services, testOrigin, socket, token,
+		stopped <- Serve(ctx, "host", services, testOrigin, "", socket, token,
 			fstest.MapFS{"panel.html": {Data: []byte("page")}}, func(url string) error {
 				ready <- url
 				return nil

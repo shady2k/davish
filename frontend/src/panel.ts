@@ -7,10 +7,12 @@ import './lib/styles/glass.css'
 import './lib/styles/controls.css'
 
 import { mount } from 'svelte'
+import { writable } from 'svelte/store'
 
 import type { Unit } from './lib/api/services'
 import { lang, loadLang, t } from './lib/i18n'
 import { systemdUnavailable } from './lib/i18n/panel'
+import { launcherTheme, type PanelTheme } from './panelTheme'
 
 async function read<T>(path: string): Promise<T> {
   const response = await fetch(path, { credentials: 'omit' })
@@ -21,12 +23,34 @@ async function read<T>(path: string): Promise<T> {
 const target = document.getElementById('app')
 if (!target) throw new Error('missing #app')
 
-await loadLang()
-document.documentElement.lang = lang
-document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
+interface Bootstrap {
+  host: string
+  module: string
+  parentOrigin: string
+  theme?: PanelTheme
+}
+
+const theme = writable<PanelTheme | undefined>()
+const bootstrap = read<Bootstrap>('./api/panel')
+window.addEventListener('message', (event) => {
+  if (event.source !== window.parent) return
+  void bootstrap.then(
+    ({ parentOrigin }) => {
+      const nextTheme = launcherTheme(event, window.parent, parentOrigin)
+      if (nextTheme) theme.set(nextTheme)
+    },
+    () => {},
+  )
+})
+// Keep the applets' own context menus. Suppress only the browser's frame menu.
+window.addEventListener('contextmenu', (event) => event.preventDefault(), { capture: true })
 
 try {
-  const { host, module } = await read<{ host: string; module: string }>('./api/panel')
+  const { host, module, theme: initialTheme } = await bootstrap
+  if (initialTheme) theme.set(initialTheme)
+  await loadLang()
+  document.documentElement.lang = lang
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
   const { getApp, loadApp } = await import('./apps/registry')
   const app = getApp(module)
   if (!app) throw new Error('module unavailable')
@@ -40,6 +64,7 @@ try {
     props: {
       app,
       component,
+      theme,
       embedded: {
         host,
         systemdUnavailable: systemdUnavailable[lang],

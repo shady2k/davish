@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack, type Component } from 'svelte'
+  import type { Readable } from 'svelte/store'
 
   import type { AppDef, AppProps, EmbeddedHost } from './apps/types'
   import { setWindowContext } from './lib/wm/context'
@@ -9,11 +10,18 @@
     app,
     component: Module,
     embedded,
+    theme,
   }: {
     app: AppDef
     component: Component<AppProps>
     embedded: EmbeddedHost
+    theme: Readable<AppDef['theme'] | undefined>
   } = $props()
+
+  const activeTheme = $derived($theme ?? app.theme)
+  $effect(() => {
+    document.documentElement.dataset.theme = activeTheme
+  })
 
   const win = untrack((): WindowState => ({
     id: 'panel',
@@ -32,7 +40,7 @@
     focused: true,
     showing: true,
     get theme() {
-      return app.theme
+      return activeTheme
     },
     embedded: true,
     startDrag: () => {},
@@ -40,7 +48,7 @@
   })
 </script>
 
-<main class={app.theme === 'dark' ? 'glass-dark' : 'glass glass-strong'}>
+<main class={activeTheme === 'dark' ? 'glass-dark' : 'glass glass-strong'}>
   <Module {win} {embedded} />
 </main>
 

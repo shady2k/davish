@@ -101,7 +101,7 @@ func listen(t *testing.T, version any) (string, string, <-chan net.Conn) {
 func TestRefusesVersionBeforeBootstrap(t *testing.T) {
 	socket, token, _ := listen(t, 2)
 	ready := false
-	err := Serve(t.Context(), "Local", "services", testOrigin, socket, token,
+	err := Serve(t.Context(), "Local", "services", testOrigin, "", socket, token,
 		fstest.MapFS{"panel.html": {Data: []byte("<html>")}}, func(string) error { ready = true; return nil })
 	if err == nil || !strings.Contains(err.Error(), "davish-panel-v3") || ready {
 		t.Fatalf("handshake error = %v, URL announced = %t", err, ready)
@@ -240,7 +240,7 @@ func TestSingleBootstrapAndOrigin(t *testing.T) {
 // only a request that names another origin is refused.
 func TestThirdPartyFrameLoadsTheModule(t *testing.T) {
 	const self = "http://127.0.0.1:7788"
-	p := &panel{host: "one host", module: services, origin: testOrigin}
+	p := &panel{host: "one host", module: services, origin: testOrigin, theme: "dark"}
 	h := p.handler("127.0.0.1:7788", "/one/", []byte("<html>panel"),
 		fstest.MapFS{"assets/font.woff2": {Data: []byte("font")}})
 	get := func(t *testing.T, url, origin, referer string) *httptest.ResponseRecorder {
@@ -267,8 +267,14 @@ func TestThirdPartyFrameLoadsTheModule(t *testing.T) {
 	if api.Code != http.StatusOK {
 		t.Fatalf("the module API from an origin-only referrer: status = %d, want %d", api.Code, http.StatusOK)
 	}
-	if body := api.Body.String(); !strings.Contains(body, `"module":"services"`) || !strings.Contains(body, `"host":"one host"`) {
-		t.Fatalf("the module API answered %q", body)
+	var boot struct {
+		Host, Module, ParentOrigin, Theme string
+	}
+	if err := json.Unmarshal(api.Body.Bytes(), &boot); err != nil {
+		t.Fatal(err)
+	}
+	if boot.Host != p.host || boot.Module != p.module || boot.ParentOrigin != testOrigin || boot.Theme != "dark" {
+		t.Fatalf("the module API answered %+v", boot)
 	}
 	if rec := get(t, self+"/one/assets/font.woff2", "", self+"/"); rec.Code != http.StatusOK {
 		t.Fatalf("an asset from an origin-only referrer: status = %d, want %d", rec.Code, http.StatusOK)

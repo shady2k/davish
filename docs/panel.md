@@ -27,6 +27,14 @@ that, because the one-use nonce in the URL, the Host and the Origin are the
 boundary and a client that has the URL can send any referrer. Start a new child
 and socket for each frame.
 
+## Appearance
+
+Pass `--theme light` or `--theme dark` to set the initial palette. To update
+an open frame, send `{ type: "davish-panel.theme", theme: "dark" }` or its
+light equivalent with `frame.contentWindow.postMessage`. Use the origin of
+the bootstrap URL as the target. The frame accepts updates from its parent
+and applies them without reloading the applet.
+
 ## Socket protocol
 
 Both peers speak `davish-panel-v3`. The [frame schema](panel-bridge.schema.json)

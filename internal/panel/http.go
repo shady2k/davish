@@ -95,9 +95,11 @@ func (p *panel) handler(host, root string, page []byte, assets fs.FS) http.Handl
 		switch {
 		case path == "api/panel":
 			writeJSON(w, http.StatusOK, struct {
-				Host   string `json:"host"`
-				Module string `json:"module"`
-			}{p.host, p.module})
+				Host         string `json:"host"`
+				Module       string `json:"module"`
+				ParentOrigin string `json:"parentOrigin"`
+				Theme        string `json:"theme,omitempty"`
+			}{p.host, p.module, p.origin, p.theme})
 		case path == "api/services":
 			p.listServices(w, r)
 		case strings.HasPrefix(path, "assets/") && fs.ValidPath(path) && !strings.HasSuffix(path, "/"):
