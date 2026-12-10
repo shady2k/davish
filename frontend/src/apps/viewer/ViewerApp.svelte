@@ -23,14 +23,16 @@
   import { mediaSiblings, stepIn } from './nav'
   import { Media } from './media.svelte'
 
-  let { win }: AppProps = $props()
+  let { win, embedded }: AppProps = $props()
 
   const media = new Media({
     url: (path) => mediaURL(win.serverID, path),
     release: (url) => void mediaRelease(url),
     // WebKitGTK's player only streams http(s), blob and file URLs, so it
     // cannot read a video from wails:// whatever codecs are installed.
-    playsVideo: !isLinux,
+    get playsVideo() {
+      return Boolean(embedded) || !isLinux
+    },
   })
   /** The files ← and → go through in the shown file's folder. */
   let siblings = $state<string[]>([])

@@ -85,6 +85,9 @@ func pullKey(serverID, host string, port int, model string) string {
 // cancelled or Davish quits, whatever window started it. Pulling a model
 // already being pulled there returns that pull.
 func (s *Service) Pull(serverID, host string, port int, model string) (PullProgress, error) {
+	if s.panel {
+		return PullProgress{}, panelStreamingUnavailable()
+	}
 	line, err := PullLine(host, port, model)
 	if err != nil {
 		return PullProgress{}, err

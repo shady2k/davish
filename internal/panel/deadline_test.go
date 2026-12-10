@@ -27,7 +27,7 @@ func TestHTTPDeadlineDiscardsLateReplyAndAllowsRefresh(t *testing.T) {
 	p := &panel{host: "host", module: services, origin: testOrigin}
 	server := httptest.NewUnstartedServer(nil)
 	server.Config.BaseContext = func(net.Listener) context.Context { return b.ctx }
-	bindHost(p, b.transportSource(), nil)
+	bindHost(t.Context(), p, b.transportSource(), nil)
 	content := p.handler(server.Listener.Addr().String(), "/one/", []byte("page"), fstest.MapFS{})
 	var count atomic.Int32
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +114,7 @@ func TestDockerActionCanWaitForLauncherApproval(t *testing.T) {
 		b, launcher := pipeBridge(t)
 		ctx := b.ctx
 		p := &panel{module: "docker"}
-		bindHost(p, b.transportSource(), nil)
+		bindHost(t.Context(), p, b.transportSource(), nil)
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/", strings.NewReader(`["panel","example","restart"]`))
 		rec := httptest.NewRecorder()
 		finished := make(chan struct{})

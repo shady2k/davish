@@ -2,7 +2,8 @@
   import { untrack } from 'svelte'
 
   import { copyText } from '../../lib/api/clipboard'
-  import { t } from '../../lib/i18n'
+  import { lang, t } from '../../lib/i18n'
+  import { terminalActionUnavailable } from '../../lib/i18n/panel'
   import { servers } from '../../lib/stores/servers.svelte'
   import { snippets } from '../../lib/stores/snippets.svelte'
   import Empty from '../../lib/ui/Empty.svelte'
@@ -16,7 +17,7 @@
   import { ALIAS_PREFIX, aliasTakenBy, parseTags, tagsOn, validAlias } from './extras'
   import { looksSecret, type Snippet, visibleOn } from './snippets'
 
-  let { win }: AppProps = $props()
+  let { win, embedded }: AppProps = $props()
 
   const s = t.snippets
 
@@ -215,8 +216,8 @@
           </button>
           <button
             class="btn type"
-            disabled={!connected}
-            title={connected ? s.typeHint : s.offline}
+            disabled={!connected || !!embedded}
+            title={embedded ? terminalActionUnavailable[lang] : connected ? s.typeHint : s.offline}
             onclick={() => typeOwnCommand(win.serverID, x.command)}
           >
             <Icon name="terminal" size={13} strokeWidth={2.2} />{s.type}
@@ -227,7 +228,7 @@
   {/if}
 
   <p class="footer">
-    <span>{connected ? s.typeHint : s.offline}</span>
+    <span>{embedded ? terminalActionUnavailable[lang] : connected ? s.typeHint : s.offline}</span>
     <button
       class="link"
       onclick={() => {

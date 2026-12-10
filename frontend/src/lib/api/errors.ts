@@ -40,5 +40,11 @@ export function toUserError(e: unknown): UserError {
     typeof p === 'object' && p !== null && 'message' in p && typeof p.message === 'string'
       ? p.message
       : String(p)
-  return { code, message: t.errors[code], detail }
+  const message =
+    import.meta.env.MODE === 'panel' &&
+    (code === 'PLATFORM_UNSUPPORTED' || code === 'FS_TOO_LARGE') &&
+    detail
+      ? detail
+      : t.errors[code]
+  return { code, message, detail }
 }

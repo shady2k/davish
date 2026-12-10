@@ -174,6 +174,9 @@ func (f panelFiles) Read(ctx context.Context, path string, opts conn.ReadOptions
 	if err != nil {
 		return conn.ReadResult{}, err
 	}
+	if opts.RegularOnly && !reply.File.ModeBits().IsRegular() {
+		return conn.ReadResult{}, fs.ErrInvalid
+	}
 	if reply.File.Bytes > panelEditLimit && (opts.Range == nil || opts.Range.Length > panelEditLimit) {
 		return conn.ReadResult{}, apperr.New(apperr.FSTooLarge, "the file exceeds the panel editor's size limit")
 	}

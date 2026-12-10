@@ -46,7 +46,10 @@
     wm.area = { x: 0, y: 0, w: width, h: height }
   })
   untrack(() => servers.bindPanelHost(win.serverID, embedded.host))
-  wm.allowApp((id, serverID) => app.id === 'files' && id === 'editor' && serverID === win.serverID)
+  wm.allowApp(
+    (id, serverID) =>
+      app.id === 'files' && (id === 'editor' || id === 'viewer') && serverID === win.serverID,
+  )
 
   setWindowContext({
     win,

@@ -2,6 +2,8 @@
 import * as App from '../../../wailsjs/go/app/App'
 import { OnFileDrop, OnFileDropOff } from '../../../wailsjs/runtime/runtime'
 import { hasRuntime } from './runtime'
+import { encodeBase64 } from './base64'
+import { panelBinding } from './panel'
 
 export interface Job {
   id: string
@@ -93,3 +95,25 @@ export function registerDropTarget(el: Element, handler: DropHandler): () => voi
 
 /** Shows a finished download in Finder, Explorer or the Linux file manager. */
 export const transferReveal = (path: string): Promise<void> => App.TransferReveal(path)
+
+/** Files selected by the browser stay in the document until the panel commits them. */
+export function pickPanelFiles(): Promise<File[]> {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.multiple = true
+  return new Promise((resolve) => {
+    input.addEventListener('change', () => resolve(Array.from(input.files ?? [])), { once: true })
+    input.addEventListener('cancel', () => resolve([]), { once: true })
+    input.click()
+  })
+}
+
+export async function uploadPanelFile(dir: string, file: File): Promise<void> {
+  if (file.size > 1 << 20)
+    throw { code: 'FS_TOO_LARGE', message: 'Panel file uploads are limited to 1 MiB.' }
+  if (!file.name || file.name === '.' || file.name === '..' || /[/\\]/.test(file.name))
+    throw { code: 'INVALID_INPUT', message: 'Invalid file name.' }
+  const path = dir === '/' ? '/' + file.name : dir + '/' + file.name
+  const data = encodeBase64(new Uint8Array(await file.arrayBuffer()))
+  await panelBinding('TransferUploadFile', path, data)
+}

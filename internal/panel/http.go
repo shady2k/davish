@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"davish/internal/media"
 )
 
 func (p *panel) serve(ctx context.Context, assets fs.FS, ready func(string) error) error {
@@ -63,7 +65,7 @@ func (p *panel) handler(host, root string, page []byte, assets fs.FS) http.Handl
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("Content-Security-Policy",
 			"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; "+
-				"connect-src 'self'; frame-ancestors "+p.origin+"; base-uri 'none'; form-action 'none'")
+				"media-src 'self'; connect-src 'self'; frame-ancestors "+p.origin+"; base-uri 'none'; form-action 'none'")
 		origin := r.Header.Get("Origin")
 		if r.Host != host || len(r.Header.Values("Origin")) > 1 ||
 			(origin != "" && origin != self && origin != p.origin) {
@@ -94,6 +96,12 @@ func (p *panel) handler(host, root string, page []byte, assets fs.FS) http.Handl
 				return
 			}
 			p.callBinding(w, r, name)
+			return
+		}
+		if p.media != nil && strings.HasPrefix("/"+path, media.Prefix) {
+			mediaRequest := r.Clone(r.Context())
+			mediaRequest.URL.Path = "/" + path
+			p.media.ServeHTTP(w, mediaRequest)
 			return
 		}
 		if r.Method != http.MethodGet || r.ContentLength != 0 {

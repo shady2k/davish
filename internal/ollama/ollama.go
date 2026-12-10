@@ -66,6 +66,7 @@ type Options struct {
 
 // Service talks to Ollama instances on servers.
 type Service struct {
+	panel bool
 	conns ClientSource
 	run   Runner
 	root  Root

@@ -15,15 +15,21 @@ import (
 	"davish/internal/git"
 	"davish/internal/lock"
 	"davish/internal/logs"
+	"davish/internal/media"
 	"davish/internal/nginx"
+	"davish/internal/ollama"
 	"davish/internal/packages"
 	"davish/internal/ports"
 	"davish/internal/security"
 	"davish/internal/shortcut"
+	"davish/internal/sshkeys"
 	"davish/internal/svc"
+	"davish/internal/sysmon"
 )
 
 type hostApps struct {
+	keys      *sshkeys.Service
+	ollama    *ollama.Service
 	files     *fs.Service
 	shortcuts *shortcut.Service
 	services  *svc.Service
@@ -44,13 +50,14 @@ type hostEvents interface {
 	Emit(string, any)
 }
 
-func newHostApps(source conn.TransportSource, runner *audit.Runner, journal *audit.Log, emit hostEvents, log *slog.Logger) *hostApps {
+func newHostApps(source conn.TransportSource, runner *audit.Runner, journal *audit.Log, emit hostEvents, log *slog.Logger, login sshkeys.LoginKeys) *hostApps {
 	files := fs.New(source, runner, log)
 	engine := docker.New(runner)
 	engine.UseConns(source)
 	web := nginx.New(runner, source, emit)
 	web.UseEngine(engine)
 	return &hostApps{
+		keys:      sshkeys.New(source, runner, login),
 		files:     files,
 		services:  svc.New(runner),
 		docker:    engine,
@@ -70,11 +77,17 @@ func newHostApps(source conn.TransportSource, runner *audit.Runner, journal *aud
 
 // PanelBindings supplies request-scoped receivers sharing the host services.
 // The launcher owns the selected connection, authorization and audit journal.
-func PanelBindings(source conn.TransportSource) func(context.Context) *App {
-	apps := newHostApps(source, audit.NewRunner(source, nil), nil, discardHostEvents{}, slog.Default())
+func PanelBindings(ctx context.Context, source conn.TransportSource, localOllama bool, monitor *sysmon.Service, media *media.Server) func(context.Context) *App {
+	runner := audit.NewRunner(source, nil)
+	emit := discardHostEvents{}
+	apps := newHostApps(source, runner, nil, emit, slog.Default(), nil)
+	if localOllama {
+		apps.ollama = ollama.NewPanel(runner, emit)
+		context.AfterFunc(ctx, apps.ollama.Close)
+	}
 	unlocked := &lock.Service{}
 	return func(ctx context.Context) *App {
-		return &App{ctx: audit.WithLauncherDeadline(ctx), hostApps: apps, lock: unlocked}
+		return &App{ctx: audit.WithLauncherDeadline(ctx), hostApps: apps, lock: unlocked, sysmon: monitor, media: media}
 	}
 }
 

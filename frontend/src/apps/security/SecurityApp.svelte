@@ -12,7 +12,7 @@
     SecurityPlan,
     SecurityReport,
   } from '../../lib/api/security'
-  import { t } from '../../lib/i18n'
+  import { lang, t } from '../../lib/i18n'
   import { useAppMenu } from '../../lib/shell/menus.svelte'
   import { servers } from '../../lib/stores/servers.svelte'
   import { supersedes } from '../../lib/stores/latest'
@@ -24,13 +24,14 @@
   import type { IconName } from '../../lib/ui/icons'
   import LoadState from '../../lib/ui/LoadState.svelte'
   import { getWindowContext } from '../../lib/wm/context'
+  import { terminalActionUnavailable } from '../../lib/i18n/panel'
   import { openTerminalAt } from '../../lib/wm/intents.svelte'
   import type { AppProps } from '../types'
   import { backend } from './backend'
   import BarList from './BarList.svelte'
   import HourBars from './HourBars.svelte'
 
-  let { win }: AppProps = $props()
+  let { win, embedded }: AppProps = $props()
 
   const ctx = getWindowContext()
   const s = t.security
@@ -199,7 +200,13 @@
   }
 
   // What needs a password is typed into a terminal, for the user to run.
-  const sudo = (cmd: string) => openTerminalAt(win.serverID, undefined, cmd)
+  function sudo(cmd: string) {
+    if (embedded) {
+      actionError = { message: terminalActionUnavailable[lang], terminal: '' }
+      return
+    }
+    openTerminalAt(win.serverID, undefined, cmd)
+  }
 
   $effect(() => {
     if (connected) untrack(() => void refresh())

@@ -15,10 +15,10 @@ import {
   keysRemove,
   keysServer,
 } from '../../lib/api/keys'
-import { hasRuntime } from '../../lib/api/runtime'
+import { hasHostBindings } from '../../lib/api/runtime'
 import * as mock from './mock'
 
-export const backend = hasRuntime
+export const backend = hasHostBindings
   ? {
       authorized: keysAuthorized,
       planAdd: keysPlanAdd,

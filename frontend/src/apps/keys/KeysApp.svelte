@@ -11,7 +11,8 @@
     LocalKey,
     ServerKey,
   } from '../../lib/api/keys'
-  import { t } from '../../lib/i18n'
+  import { lang, t } from '../../lib/i18n'
+  import { desktopActionUnavailable } from '../../lib/i18n/panel'
   import { load, save } from '../../lib/stores/persist'
   import { servers } from '../../lib/stores/servers.svelte'
   import ConfirmCommand from '../../lib/ui/ConfirmCommand.svelte'
@@ -32,7 +33,7 @@
   type Filter = FormKind
   const FILTERS: Filter[] = ['authorized', 'server', 'local']
 
-  let { win }: AppProps = $props()
+  let { win, embedded }: AppProps = $props()
   const ctx = getWindowContext()
 
   const saved = load('keys', { filter: 'authorized' as Filter })
@@ -134,7 +135,7 @@
   const needsServer = $derived(filter !== 'local')
   const ready = $derived(
     filter === 'local'
-      ? true
+      ? !embedded
       : connected && (filter === 'authorized' ? !!authorized : !!serverKeys),
   )
 
@@ -146,7 +147,7 @@
     loading = true
     try {
       const [l, a, s] = await Promise.all([
-        backend.local(),
+        embedded ? Promise.resolve([]) : backend.local(),
         connected ? backend.authorized(win.serverID) : Promise.resolve(null),
         connected ? backend.server(win.serverID) : Promise.resolve(null),
       ])
@@ -347,21 +348,25 @@
   onrefresh={() => void refresh()}
 >
   {#snippet actions()}
-    <button
-      class="tool"
-      aria-label={t.keys.add[filter]}
-      title={t.keys.add[filter]}
-      disabled={needsServer && !connected}
-      onclick={() => {
-        formError = ''
-        form = filter
-      }}
-    >
-      <Icon name="plus" size={15} strokeWidth={2.2} />
-    </button>
+    {#if !(embedded && filter === 'local')}
+      <button
+        class="tool"
+        aria-label={t.keys.add[filter]}
+        title={t.keys.add[filter]}
+        disabled={needsServer && !connected}
+        onclick={() => {
+          formError = ''
+          form = filter
+        }}
+      >
+        <Icon name="plus" size={15} strokeWidth={2.2} />
+      </button>
+    {/if}
   {/snippet}
   {#snippet placeholder()}
-    {#if needsServer && !connected}
+    {#if embedded && filter === 'local'}
+      <Empty icon="key" title={t.keys.sections} hint={desktopActionUnavailable[lang]} />
+    {:else if needsServer && !connected}
       <Empty icon="server" title={t.keys.offline} hint={t.keys.offlineHint} />
     {:else}
       <LoadState

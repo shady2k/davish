@@ -5,12 +5,16 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"davish/internal/conn"
+	"davish/internal/lock"
+	"davish/internal/media"
+	"davish/internal/sysmon"
 )
 
 const (
@@ -26,6 +30,8 @@ type panel struct {
 	host, module, origin, theme string
 	unavailable                 string
 	local                       bool
+	monitor                     *sysmon.Service
+	media                       *media.Server
 	bindings                    map[string]binding
 	streams                     map[string]http.HandlerFunc
 }
@@ -35,7 +41,9 @@ var specialModules = map[string]func(*panel, conn.TransportSource){
 	"monitor": mountMonitor,
 	"deploy":  mountDeploy,
 	"ollama": func(p *panel, _ conn.TransportSource) {
-		p.unavailable = "ollama-dial"
+		if !p.local {
+			p.unavailable = "ollama-dial"
+		}
 	},
 	logModule: mountLogs,
 }
@@ -63,18 +71,22 @@ func Serve(ctx context.Context, host, module, origin, theme, socket, token strin
 		return err
 	}
 	p := panel{host: host, module: module, origin: origin, theme: theme, local: b.local}
-	bindHost(&p, b.transportSource(), mount)
+	bindHost(ctx, &p, b.transportSource(), mount)
 	return p.serve(ctx, assets, ready)
 }
 
-func bindHost(p *panel, source conn.TransportSource, mount func(*panel, conn.TransportSource)) {
+func bindHost(ctx context.Context, p *panel, source conn.TransportSource, mount func(*panel, conn.TransportSource)) {
 	if mount != nil {
 		mount(p, source)
 	}
 	if p.bindings == nil {
 		p.bindings = make(map[string]binding)
 	}
-	mountHostBindings(p, source)
+	if p.module == "files" {
+		p.media = media.New(source, &lock.Service{}, slog.Default())
+		p.bindings["TransferUploadFile"] = uploadBinding(source)
+	}
+	mountHostBindings(ctx, p, source)
 }
 
 func validOrigin(origin string) bool {
