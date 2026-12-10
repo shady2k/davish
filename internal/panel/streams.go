@@ -73,7 +73,7 @@ func (b *bridge) openStream(kind string, args any) (*activeStream, error) {
 		Kind string `json:"kind"`
 		Args any    `json:"args"`
 	}{"stream.open", s.id, kind, args}
-	if err := b.send(out); err != nil {
+	if err := b.send(b.ctx, out); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -91,7 +91,7 @@ func (b *bridge) cancelStream(s *activeStream) {
 }
 
 func (b *bridge) sendCancel(id uint32) {
-	_ = b.send(struct {
+	_ = b.send(b.ctx, struct {
 		Op string `json:"op"`
 		ID uint32 `json:"id"`
 	}{"stream.cancel", id})

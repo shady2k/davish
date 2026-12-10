@@ -164,10 +164,9 @@ func TestInterruptedList(t *testing.T) {
 				_ = peer.Close()
 			case "cancelled":
 				cancel()
-				b.cancel()
-				var buf [1]byte
-				if _, err := peer.Read(buf[:]); !errors.Is(err, io.EOF) {
-					t.Fatalf("launcher did not observe cancellation: %v", err)
+				line, err := bufio.NewReader(peer).ReadString('\n')
+				if err != nil || line != `{"op":"exec.cancel","id":1}`+"\n" {
+					t.Fatalf("launcher cancellation = %q, %v", line, err)
 				}
 			case "policy_denied", "output_truncated":
 				_, _ = io.WriteString(peer, `{"op":"exec","id":1,"error":"`+name+`"}`+"\n")
