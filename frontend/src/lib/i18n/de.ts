@@ -4197,6 +4197,7 @@ const de = {
       'Der SSH-Agent hat die Anmeldung nicht signiert: Er hat sie abgelehnt oder die Verbindung geschlossen, während er auf deine Bestätigung des Schlüssels wartete. Such seine Bestätigungsabfrage (erscheint keine, erkennt der Agent Davish möglicherweise nicht), sieh im eigenen Log des Agenten nach und verbinde dich erneut.',
     CONN_PROXY_UNCONFIRMED: 'Der Proxy-Befehl wurde noch nicht bestätigt.',
     TERM_CLOSED: 'Die Terminal-Sitzung ist geschlossen.',
+    PANEL_POLICY_DENIED: 'Der Host hat diesen Vorgang abgelehnt.',
     FS_PERMISSION_DENIED: 'Zugriff verweigert.',
     FS_EXISTS: 'Eine Datei oder ein Ordner mit diesem Namen existiert bereits.',
     FS_TOO_LARGE: 'Die Datei ist zu groß, um sie direkt zu öffnen. Lade sie stattdessen herunter.',

@@ -341,7 +341,7 @@ func operationError(code string) error {
 	case "disconnected":
 		return bridgeOffline()
 	case "policy_denied":
-		return apperr.New(apperr.FSPermissionDenied, "panel host refused the operation")
+		return apperr.New(apperr.PanelPolicyDenied, "panel host refused the operation")
 	case "unsupported_operation":
 		return conn.ErrUnsupported
 	case "output_truncated":

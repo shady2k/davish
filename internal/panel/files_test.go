@@ -68,6 +68,44 @@ func TestFileEditorPreservesHostVersion(t *testing.T) {
 	}
 }
 
+func TestFileSaveDistinguishesHostPolicyFromFilePermissions(t *testing.T) {
+	for refusal, code := range map[string]string{
+		"policy_denied":     "PANEL_POLICY_DENIED",
+		"permission_denied": "FS_PERMISSION_DENIED",
+	} {
+		t.Run(refusal, func(t *testing.T) {
+			b, peer := servePeer(t, bridgeVersion)
+			t.Cleanup(func() { _ = peer.Close() })
+			p := &panel{host: "Selected host", module: "files"}
+			bindHost(p, b.transportSource(), nil)
+			done := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				w := httptest.NewRecorder()
+				p.callBinding(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(
+					`["panel","/config.ini","bmV3",{"expect":{"version":"observed"}}]`,
+				)), "FilesSave")
+				done <- w
+			}()
+			var req struct {
+				Op string
+				ID uint32
+			}
+			if err := json.NewDecoder(peer).Decode(&req); err != nil || req.Op != "file.write" {
+				t.Fatalf("save request = %+v (%v)", req, err)
+			}
+			if err := json.NewEncoder(peer).Encode(map[string]any{
+				"op": req.Op, "id": req.ID, "error": refusal,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			reply := <-done
+			if reply.Code == http.StatusOK || !strings.Contains(reply.Body.String(), `"code":"`+code+`"`) {
+				t.Fatalf("save = %d %s, want %s", reply.Code, reply.Body, code)
+			}
+		})
+	}
+}
+
 func TestFileListReturnsLinkDestinationsInOneFrame(t *testing.T) {
 	b, peer := servePeer(t, bridgeVersion)
 	t.Cleanup(func() { _ = peer.Close() })

@@ -4188,6 +4188,7 @@ const fr = {
       'L’agent SSH n’a pas signé la connexion : il l’a refusée, ou il a fermé la connexion pendant qu’il attendait votre confirmation de la clé. Cherchez sa demande de confirmation (si rien n’apparaît, l’agent ne reconnaît peut-être pas Davish), consultez le journal de l’agent lui-même, puis reconnectez-vous.',
     CONN_PROXY_UNCONFIRMED: 'La commande proxy n’a pas encore été confirmée.',
     TERM_CLOSED: 'La session du terminal est fermée.',
+    PANEL_POLICY_DENIED: 'L’hôte a refusé cette opération.',
     FS_PERMISSION_DENIED: 'Permission refusée.',
     FS_EXISTS: 'Un fichier ou un dossier portant ce nom existe déjà.',
     FS_TOO_LARGE:

@@ -4060,6 +4060,7 @@ const en = {
       "The SSH agent did not sign the login: it refused, or it closed the connection while waiting for you to confirm the key. Look for its confirmation prompt (if none appears, the agent may not recognise Davish), check the agent's own log, then connect again.",
     CONN_PROXY_UNCONFIRMED: 'The proxy command has not been confirmed yet.',
     TERM_CLOSED: 'The terminal session is closed.',
+    PANEL_POLICY_DENIED: 'The host declined this operation.',
     FS_PERMISSION_DENIED: 'Permission denied.',
     FS_EXISTS: 'A file or folder with that name already exists.',
     FS_TOO_LARGE: 'The file is too large to open directly. Download it instead.',

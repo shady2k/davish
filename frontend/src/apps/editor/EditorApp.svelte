@@ -217,8 +217,9 @@
   }
 
   /**
-   * Writes the tab's text; true when it is saved. Unless overwrite is set,
-   * it refuses when the server copy changed since it was read.
+   * Writes a snapshot of the tab's text. Returns true if the current text
+   * is saved, so saving while closing cannot discard later edits.
+   * Refuses to overwrite a changed server copy unless overwrite is set.
    */
   async function save(tab: Tab, overwrite = false): Promise<boolean> {
     const view = views[tab.id]
@@ -231,7 +232,8 @@
     tab.saving = true
     tab.notice = { text: t.editor.saving }
     try {
-      const data = new TextEncoder().encode(view.getText())
+      const text = view.getText()
+      const data = new TextEncoder().encode(text)
       const expect =
         (overwrite && import.meta.env.MODE !== 'panel') || !tab.file
           ? undefined
@@ -245,13 +247,15 @@
         return false
       }
       tab.file = res.entry
-      tab.dirty = false
-      tab.notice = {
-        text: res.backup
-          ? t.editor.savedWithBackup(res.backup.slice(res.backup.lastIndexOf('/') + 1))
-          : t.editor.saved,
-      }
-      return true
+      tab.dirty = view.getText() !== text
+      tab.notice = tab.dirty
+        ? undefined
+        : {
+            text: res.backup
+              ? t.editor.savedWithBackup(res.backup.slice(res.backup.lastIndexOf('/') + 1))
+              : t.editor.saved,
+          }
+      return !tab.dirty
     } catch (e) {
       const ue = toUserError(e)
       tab.notice = { text: t.editor.saveFailed(ue.message), error: true }
@@ -318,14 +322,14 @@
     if (choice === 'save') {
       for (const id of c.ids) {
         const tab = tabs.find((x) => x.id === id)
-        // A failed save keeps everything open, with the reason on screen.
+        // Keep the tab open if a save failed or newer edits still need saving.
         if (tab && !(await save(tab))) {
           activeId = tab.id
           return
         }
       }
     }
-    if (c.window) wm.close(win.id, { force: true })
+    if (c.window) wm.close(win.id, { force: choice === 'discard' })
     else for (const id of c.ids) closeTab(id)
   }
 

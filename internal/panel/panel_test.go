@@ -188,7 +188,7 @@ func TestInterruptedList(t *testing.T) {
 					t.Fatalf("cancellation error = %v", err)
 				}
 			case "policy_denied":
-				if !errors.As(err, &app) || app.Code != apperr.FSPermissionDenied {
+				if !errors.As(err, &app) || app.Code != apperr.PanelPolicyDenied {
 					t.Fatalf("denied error = %v", err)
 				}
 			case "output_truncated":

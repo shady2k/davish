@@ -3913,6 +3913,7 @@ const zh = {
       'SSH 代理没有为登录签名：它拒绝了，或在等待你确认密钥时关闭了连接。请查看它的确认提示（如果没有出现，可能是代理无法识别 Davish），检查代理自己的日志，然后重新连接。',
     CONN_PROXY_UNCONFIRMED: '代理命令尚未确认。',
     TERM_CLOSED: '终端会话已关闭。',
+    PANEL_POLICY_DENIED: '主机拒绝了此操作。',
     FS_PERMISSION_DENIED: '权限不足。',
     FS_EXISTS: '已存在同名的文件或文件夹。',
     FS_TOO_LARGE: '文件太大，无法直接打开。请下载后查看。',
