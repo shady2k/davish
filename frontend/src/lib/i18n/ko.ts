@@ -138,6 +138,7 @@ const ko = {
   },
   common: {
     resizeSplit: '드래그해서 목록 크기 조절',
+    resizeSidebar: '드래그해 사이드바 너비 조절',
     cancel: '취소',
     refresh: '새로 고침',
     needsRoot: '이 작업은 서버의 root 권한이 필요합니다.',
@@ -199,6 +200,9 @@ const ko = {
     badAddress: '서버의 localhost:<포트>만 http로 열 수 있습니다.',
     offline: '서버가 연결되지 않았습니다',
     offlineHint: '브라우저는 서버의 SSH 연결을 사용합니다.',
+    outside: '브라우저에서 열었습니다',
+    outsideHint: 'Linux에서는 이 컴퓨터의 같은 프록시를 거쳐 기본 브라우저에서 페이지가 열립니다.',
+    openAgain: '다시 열기',
   },
   security: {
     offline: '서버가 연결되지 않았습니다',
@@ -751,8 +755,6 @@ const ko = {
     branchCurrent: '현재',
     branchRemote: '원격 저장소에 있음',
     install: (cmd: string) => `의존성 설치(${cmd})`,
-    installHint:
-      '저장소에서 명령이 입력된 터미널을 엽니다. 직접 Enter를 눌러 실행하고 출력을 확인하세요.',
     deploy: {
       open: '배포…',
       title: (repo: string) => `${repo} 배포`,
@@ -793,6 +795,7 @@ const ko = {
     },
     clone: {
       more: '더 보기',
+      button: 'Clone',
       title: {
         clone: '저장소 clone…',
         init: '새 저장소(git init)…',
@@ -964,6 +967,15 @@ const ko = {
     maximize: '최대화',
     restore: '이전 크기로 복원',
     close: 'Davish 닫기',
+    mascot: {
+      states: {
+        idle: '유휴',
+        normal: '보통',
+        high: '높음',
+        overload: '과부하',
+      },
+      aria: (label: string, state: string, value: string) => `${label}: ${state}, ${value}`,
+    },
     stats: {
       names: {
         cpu: 'CPU',
@@ -1910,6 +1922,14 @@ const ko = {
       'Tabby의 config.yaml을 찾지 못했습니다. 직접 선택하세요(포터블 Tabby는 앱 옆의 data/에 둡니다).',
     tabbyEmpty: '이 파일에 SSH 프로필이 없습니다.',
     tabbyChooseTitle: 'Tabby의 config.yaml 선택',
+    tabFinalShell: 'FinalShell',
+    finalShellLead:
+      'FinalShell에 저장된 연결이며 폴더는 그룹이 됩니다. 읽기만 하며 비밀번호나 키는 읽지 않습니다.',
+    finalShellNotFound:
+      '찾지 못했습니다. FinalShell 데이터 폴더를 선택하세요(Windows에서는 설치 위치).',
+    finalShellEmpty: 'SSH 연결이 없습니다.',
+    finalShellChooseTitle: 'FinalShell 데이터 폴더 선택',
+    chooseFolder: '폴더 선택…',
     voltiusLead:
       'Voltius에서 내보낸 파일입니다(Settings → Import/Export → Export, JSON). 폴더는 그룹이 됩니다. 암호화하지 않은 내보내기에는 비밀번호와 키가 평문으로 들어 있습니다. 끝나면 삭제하거나 암호화해서 내보내세요.',
     voltiusNoFile: '선택한 내보내기 파일이 없습니다',
@@ -2009,6 +2029,7 @@ const ko = {
     confirmDeleteButton: '삭제',
   },
   connError: {
+    viewNewKey: '새 키 보기…',
     title: (name: string) => `“${name}” 서버에 연결하지 못했습니다`,
     hint: '아래 상자에 문제 내용이 있습니다. 복사해서 버그 보고와 함께 보내세요. 비밀번호, 키, 호스트, 사용자 이름은 들어 있지 않습니다.',
     copy: '오류 복사',
@@ -2029,14 +2050,27 @@ const ko = {
     fingerprint: '지문',
     accept: '신뢰하고 연결',
     reject: '취소',
+    changed: {
+      title: (name: string) => `${name}의 호스트 키가 바뀌었습니다`,
+      warn: '서버가 방금 보낸 키가 Davish에 저장된 키와 다릅니다. 서버를 다시 설치했거나 키를 바꿨을 수도 있지만, 누군가 중간에서 연결을 엿보고 있을 수도 있습니다. 키가 바뀐 이유를 알고, 새 지문을 서버에 있는 지문과 직접 비교한 경우에만 교체하세요.',
+      check: '서버에서 이 명령은 비교할 실제 지문을 출력합니다:',
+      host: '서버',
+      remove: 'Davish의 known_hosts에서 삭제됨',
+      add: '서버가 보낸 새 키',
+      type: (host: string) => `확인하려면 ${host}을(를) 입력하세요`,
+      replace: '키 교체 후 연결',
+      loading: '키를 읽는 중…',
+      none: 'Davish에 이 서버의 다른 키가 저장되어 있지 않습니다.',
+    },
   },
   proxyConfirm: {
     title: (name: string) => `${name}에 연결하기 위해 이 명령을 실행할까요?`,
-    body: '이 서버는 ssh의 ProxyCommand처럼 이 컴퓨터에서 실행하는 명령을 거쳐 연결합니다. 여기에서 직접 입력한 명령이 아니므로(예: 가져오기) 한 번 확인합니다. 실행할 줄은 다음과 같습니다:',
+    body: '이 서버는 ssh의 ProxyCommand처럼 이 컴퓨터에서 실행하는 명령을 거쳐 연결합니다. 직접 입력했든 가져왔든, 처음 실행하기 전에 한 번 확인합니다. 실행할 줄은 다음과 같습니다:',
     action: '실행하고 기억하기',
     note: '명령이 바뀌면 다시 확인합니다.',
   },
   notifications: {
+    clearAll: '모두 지우기',
     showDisk: '디스크 보기',
     title: '알림',
     empty: '알림이 없습니다',
@@ -2224,6 +2258,7 @@ const ko = {
     copy: '복사',
     paste: '붙여넣기',
     selectAll: '모두 선택',
+    inputRefused: '명령을 입력하지 않았습니다: 제어 문자가 있습니다',
     mockBanner:
       '\x1b[33m모의 세션:\x1b[0m 실제 SSH 연결이 아닙니다. \x1b[1mhelp\x1b[0m 명령으로 사용 가능한 명령을 확인하세요.',
   },
@@ -2458,6 +2493,81 @@ const ko = {
     openFolder: '폴더 열기',
     route: (from: string, to: string) => `${from} → ${to}`,
   },
+  sync: {
+    title: 'davish.app 계정',
+    beta: '베타',
+    intro:
+      '이 컴퓨터를 davish.app 계정에 연결합니다. 서버, 설정, 저장된 명령의 종단 간 암호화 동기화는 베타의 다음 단계에서 제공됩니다. 계정 없이도 Davish는 그대로 동작하며 어떤 데이터도 이 컴퓨터를 떠나지 않습니다.',
+    signIn: '로그인',
+    create: '계정 만들기',
+    waiting: 'davish.app에서 이 코드를 확인하세요',
+    codeHint: '브라우저에 같은 코드가 보일 때만 확인하세요.',
+    openAgain: '페이지 다시 열기',
+    signedInAs: (email: string) => `${email}(으)로 로그인됨`,
+    devices: (n: number) => (n === 1 ? '기기 1대 로그인됨' : `기기 ${n}대 로그인됨`),
+    signOut: '로그아웃',
+    signOutHint: '로그아웃해도 이 컴퓨터의 서버, 설정, 저장된 명령은 모두 그대로 남습니다.',
+    noKeychain:
+      '이 컴퓨터에는 키체인이 없어 로그인을 유지할 수 없습니다. 다음에 Davish를 열 때 다시 로그인하세요.',
+    keys: {
+      title: '암호화된 동기화',
+      noneIntro:
+        '동기화를 켜서 계정의 암호 문구를 설정하세요. 데이터는 이 컴퓨터를 떠나기 전에 암호화되며 서버는 읽을 수 없습니다.',
+      turnOn: '동기화 켜기…',
+      passphrase: '암호 문구',
+      passphraseHint:
+        '10자 이상, davish.app 로그인 비밀번호와 다르게. Davish는 암호 문구를 어디에도 보내지 않습니다.',
+      repeat: '암호 문구 다시 입력',
+      mismatch: '두 암호 문구가 다릅니다.',
+      create: '키 만들기',
+      working: '처리 중…',
+      kitTitle: '비상 키트',
+      kitIntro:
+        '한 번만 표시됩니다. 이 컴퓨터가 아닌 안전한 곳에 보관하세요: 종이에 인쇄하거나 비밀번호 관리자에 저장하세요.',
+      secretKey: 'Secret Key',
+      secretKeyHint: '새 컴퓨터를 추가할 때 암호 문구와 함께 필요합니다.',
+      recoveryKey: '복구 키',
+      recoveryKeyHint: '암호 문구를 잊었을 때 계정을 엽니다.',
+      warning: '암호 문구와 복구 키를 모두 잃으면 Davish는 데이터를 복구할 수 없습니다.',
+      copy: '복사',
+      copied: '복사됨',
+      save: '파일로 저장…',
+      saveTitle: '비상 키트 저장',
+      saved: (path: string) => `저장됨: ${path}`,
+      confirm: '비상 키트를 안전한 곳에 보관했습니다',
+      done: '완료',
+      lockedIntro:
+        '이 계정은 동기화가 켜져 있습니다. 암호 문구와 비상 키트의 Secret Key로 이 컴퓨터에서 잠금을 해제하세요.',
+      unlock: '잠금 해제',
+      useRecovery: '복구 키 사용',
+      usePassphrase: '암호 문구와 Secret Key 사용',
+      unlocked: '이 컴퓨터에서 동기화 잠금이 해제되었습니다.',
+      unlockedHint: '아직 동기화되는 데이터는 없습니다: 베타의 다음 단계에서 제공됩니다.',
+      fileHead: 'Davish 비상 키트',
+      fileMade: (date: string, email: string) => `${date}에 ${email}용으로 생성`,
+      fileKeep:
+        '이 파일은 컴퓨터가 아닌 안전한 곳에 보관하세요. 이 Secret Key와 암호 문구, 또는 복구 키를 가진 사람은 동기화된 데이터를 열 수 있습니다.',
+      errors: {
+        passphrase_short: '암호 문구는 10자 이상이어야 합니다.',
+        passphrase_common: '너무 흔한 암호 문구입니다. 자신만의 문장을 고르세요.',
+        keys_exist: '다른 컴퓨터에서 동기화를 켰습니다. 비상 키트로 잠금을 해제하세요.',
+        wrong_unlock: '암호 문구, Secret Key 또는 복구 키가 올바르지 않습니다.',
+        key_typo: '키를 잘못 입력했습니다. 글자를 하나씩 확인하세요.',
+        key_changed:
+          '계정의 키가 이 컴퓨터가 전에 본 것과 달라 Davish가 동기화를 멈췄습니다. 다른 컴퓨터에서 확인하세요.',
+        new_epoch:
+          '계정의 키가 바뀌었고 이 버전의 Davish는 아직 따라갈 수 없습니다. Davish를 업데이트하세요.',
+      },
+    },
+    errors: {
+      denied: 'davish.app에서 로그인이 거부되었습니다.',
+      expired: '코드가 만료되었습니다. 다시 로그인하세요.',
+      signed_out: '이 컴퓨터가 davish.app에서 로그아웃되었습니다. 다시 로그인하세요.',
+      network: 'davish.app에 연결할 수 없습니다. 연결을 확인한 뒤 다시 시도하세요.',
+      bad_server: 'davish.app이 예상하지 못한 응답을 보내 Davish가 중단했습니다.',
+      rate_limited: '시도가 너무 많습니다. 잠시 후 다시 시도하세요.',
+    },
+  },
   settings: {
     general: '일반',
     keyboard: '키보드',
@@ -2502,6 +2612,7 @@ const ko = {
       ko: '한국어',
       fr: 'Français',
       ar: 'العربية',
+      pt: 'Português (Brasil)',
     },
     langRestart:
       'Davish가 다시 시작됩니다. 실행 중인 터미널과 전송은 중지되며 서버는 자동으로 다시 연결합니다.',
@@ -2572,6 +2683,20 @@ const ko = {
     wallpaperDimHint: '아이콘과 글자가 잘 보이도록 사진을 어둡게 합니다.',
     wallpaperHidden: '현재 프리셋에서는 사진을 숨깁니다. 성능에서 배경화면 사진을 켜세요.',
     menubar: '메뉴 막대',
+    mascotTitle: '부하 마스코트',
+    mascotHint:
+      '메뉴 막대의 작은 캐릭터가 각 항목의 부하에 따라 표정을 바꿉니다. 끄면 원형 게이지로 돌아갑니다.',
+    reorder: '끌어서 순서 바꾸기',
+    mascotPick: '마스코트 고르기',
+    mascotOff: '끄기',
+    mascotNames: {
+      cat: '고양이',
+      chick: '병아리',
+      frog: '개구리',
+      dracula: '드라큘라',
+      owl: '부엉이',
+      penguin: '펭귄',
+    },
     menubarStats: '메뉴 막대의 측정값',
     menubarStatsHint:
       '측정값에 포인터를 올리면 최근 15분 기록이 표시됩니다. GPU와 스왑은 서버에 있을 때만 표시합니다.',
@@ -2607,8 +2732,12 @@ const ko = {
     editorIndents: { '2': '공백 2칸', '4': '공백 4칸', tab: '탭' },
     termFont: '글꼴',
     termFontHint:
-      '이 컴퓨터에 설치된 글꼴이며 터미널에만 적용합니다. 아래의 고정폭 글꼴을 사용하려면 비워 두세요.',
+      '이 컴퓨터에 설치된 글꼴이며 터미널에만 적용합니다. 모양 설정의 고정폭 글꼴을 사용하려면 비워 두세요.',
     termFontPlaceholder: '기본값',
+    systemFont: '설치된 글꼴',
+    systemFontHint:
+      '터미널, 편집기, 로그의 고정폭 텍스트에 사용할 이 컴퓨터에 설치된 글꼴입니다. 시스템 기본 글꼴을 쓰려면 비워 두세요.',
+    systemFontPlaceholder: '시스템 기본값',
     termCursor: '커서',
     termCursors: { bar: '막대', block: '블록', underline: '밑줄' },
     termBlink: '커서 깜박임',
@@ -2676,6 +2805,9 @@ const ko = {
       '앱을 열 때와 6시간마다 GitHub Releases에 확인합니다. SSH 외의 유일한 인터넷 연결이며 사용자 정보는 보내지 않습니다.',
     version: (v: string) => `Davish ${v}`,
     checkNow: '지금 확인',
+    gitAvatars: 'Git 작성자 사진',
+    gitAvatarsHint:
+      '커밋 작성자와 내 GitHub 계정의 사진을 GitHub와 Gravatar에서 불러옵니다. 이때 GitHub 계정 이름이나 이메일의 해시가 전달됩니다. 끄면 Git은 이니셜만 표시하고 Davish는 이들에 연결하지 않습니다.',
     lockAfters: { 0: '안 함', 5: '5분', 15: '15분', 30: '30분', 60: '1시간' },
     sudoPrompt: 'Davish에서 sudo 비밀번호 입력',
     sudoPromptHint:
@@ -3896,6 +4028,8 @@ const ko = {
   errors: {
     INTERNAL: '문제가 발생했습니다.',
     CONN_HOSTKEY_CHANGED: '서버의 호스트 키가 변경되었습니다. 보호를 위해 연결을 거부했습니다.',
+    CONN_HOSTKEY_OPENSSH:
+      'OpenSSH known_hosts가 이 서버의 키를 거부했습니다. 호스트에 다른 키가 저장되어 있거나 이 키가 @revoked로 표시되어 있습니다. 로그에 해당 줄이 나옵니다. 서버를 다시 설치했다면 ssh-keygen -R로 이전 항목을 지운 뒤 다시 연결하세요.',
     CONN_AUTH_FAILED: '인증에 실패했습니다. 사용자, 키 또는 비밀번호를 확인하세요.',
     CONN_HOSTKEY_UNKNOWN: '연결한 적이 없는 서버입니다. 호스트 키를 확인하고 수락하세요.',
     CONN_UNREACHABLE: '서버에 접속하지 못했습니다. 호스트, 포트, 네트워크를 확인하세요.',
@@ -3922,8 +4056,12 @@ const ko = {
     FS_TOO_LARGE: '파일이 너무 커서 바로 열 수 없습니다. 대신 다운로드하세요.',
     FS_STALE: '확인한 이후에 파일이나 폴더가 변경되었습니다. 다시 시도하세요.',
     FS_CHANGED: '파일을 연 이후에 서버에서 파일이 변경되었습니다.',
+    FS_REPLACED:
+      'Davish가 파일을 제자리에 놓는 동안 누군가 파일을 교체했으므로 보낸 내용이 들어 있지 않을 수 있습니다. 이 폴더를 변경할 수 있는 다른 사용자가 누구인지 확인하세요.',
     FS_PROTECTED:
       'Davish는 이 작업을 root로 하지 않습니다. 경로가 시스템의 중요한 부분이거나, 다른 사용자가 소유했거나 쓸 수 있는 링크나 폴더를 거치므로 그 사용자가 root의 작업 대상을 바꿀 수 있습니다. 확실하다면 터미널에서 sudoedit나 sudo를 사용하세요.',
+    FS_SHARED_FOLDER:
+      '다른 사용자가 이 폴더나 이 폴더로 가는 경로에서 항목 이름을 바꿀 수 있으므로 Davish는 그곳에 폴더를 만들지 않습니다. 그 사용자가 Davish가 쓰는 내용을 다른 곳으로 보낼 수 있기 때문입니다. 파일을 하나씩 업로드하거나 복사하거나, 나만 변경할 수 있는 폴더에 넣으세요.',
     CMD_NEEDS_ROOT: '이 명령은 root 권한이 필요합니다.',
     CMD_MISSING: '이 작업에 필요한 프로그램이 서버에 없습니다(예: zip).',
     CMD_TOO_OLD:
@@ -3955,6 +4093,7 @@ const ko = {
     GIT_REMOTE_FAILED: '원격 저장소에 접속하지 못했습니다.',
     UPDATE_UNAVAILABLE: '업데이트를 확인하지 못했습니다(GitHub가 응답하지 않음).',
     UPDATE_UNSIGNED: '이 릴리스는 자동 업데이트용 서명이 없습니다. 릴리스 페이지에서 내려받으세요.',
+    UPDATE_VERSION_MISMATCH: '이 릴리스의 파일은 다른 버전용이라 Davish가 설치하지 않았습니다.',
     UPDATE_BAD_SIGNATURE:
       '내려받은 파일이 서명과 일치하지 않아 설치하지 않았습니다. 릴리스 페이지에서 내려받으세요.',
     UPDATE_NO_WRITE:

@@ -11,9 +11,9 @@ import (
 // so a binary file or a minified blob cannot blow up the webview.
 const MaxLine = 16 << 10
 
-// readLines calls fn with each line of r, without its line ending, until
+// ReadLines calls fn with each line of r, without its line ending, until
 // r ends.
-func readLines(r io.Reader, fn func(line string)) error {
+func ReadLines(r io.Reader, fn func(line string)) error {
 	br := bufio.NewReaderSize(r, 64<<10)
 	var long []byte
 	for {

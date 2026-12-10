@@ -125,20 +125,11 @@ func (t *tree) has(p string) bool {
 	return file || link || t.big[p] || t.dirs[p]
 }
 
-func (t *tree) isLink(p string) (bool, error) {
+func (t *tree) linkTarget(p string) (string, error) {
 	if !t.has(p) {
-		return false, fs.ErrNotExist
+		return "", fs.ErrNotExist
 	}
-	_, link := t.links[p]
-	return link, nil
-}
-
-func (t *tree) readLink(p string) (string, error) {
-	target, ok := t.links[p]
-	if !ok {
-		return "", fs.ErrInvalid
-	}
-	return target, nil
+	return t.links[p], nil
 }
 
 // resolve follows links from p to the path they end at, which may lie

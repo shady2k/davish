@@ -15,6 +15,7 @@
   // without anyone logging in to the server.
   interface Props {
     serverID: string
+    embedded?: boolean
     /** The app's error text; empty while loading. */
     error: string
     icon: IconName | IconDef
@@ -22,7 +23,7 @@
     onretry: () => void
   }
 
-  let { serverID, error, icon, loading, onretry }: Props = $props()
+  let { serverID, embedded = false, error, icon, loading, onretry }: Props = $props()
 
   const d = t.diag
   /** Seconds before a load counts as slow. */
@@ -82,12 +83,14 @@
     <p>{error ? d.errorHint : d.slowHint}</p>
     <div class="actions">
       <button class="btn" onclick={onretry}>{d.retry}</button>
-      <button
-        class="btn btn-primary"
-        disabled={running || !hasRuntime}
-        onclick={() => void diagnose()}>{running ? d.running : d.diagnose}</button
-      >
-      <button class="btn" onclick={() => void copy()}>{copied ? d.copied : d.copy}</button>
+      {#if import.meta.env.MODE !== 'panel' || !embedded}
+        <button
+          class="btn btn-primary"
+          disabled={running || !hasRuntime}
+          onclick={() => void diagnose()}>{running ? d.running : d.diagnose}</button
+        >
+        <button class="btn" onclick={() => void copy()}>{copied ? d.copied : d.copy}</button>
+      {/if}
     </div>
 
     {#if report}

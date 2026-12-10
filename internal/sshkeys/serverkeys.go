@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"davish/internal/apperr"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -29,30 +30,30 @@ type ServerKey struct {
 }
 
 // ServerKeys lists the key pairs in ~/.ssh: every *.pub that parses.
-func (s *Service) ServerKeys(_ context.Context, serverID string) ([]ServerKey, error) {
-	sc, err := s.conns.SFTP(serverID)
+func (s *Service) ServerKeys(ctx context.Context, serverID string) ([]ServerKey, error) {
+	sc, err := conn.FilesFor(s.conns, serverID)
 	if err != nil {
 		return nil, err
 	}
-	home, err := sc.Getwd()
+	home, err := sc.Stat(ctx, ".")
 	if err != nil {
-		return nil, apperr.Wrap(apperr.Internal, "cannot find the home folder", err)
+		return nil, keyFileError(err, apperr.Internal, "cannot find the home folder")
 	}
-	dir := path.Join(home, ".ssh")
+	dir := path.Join(home.Path, ".ssh")
 	keys := []ServerKey{}
-	entries, err := sc.ReadDir(dir)
+	entries, err := sc.List(ctx, dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return keys, nil
 	}
 	if err != nil {
-		return nil, apperr.Wrap(apperr.FSPermissionDenied, "cannot list ~/.ssh", err)
+		return nil, keyFileError(err, apperr.FSPermissionDenied, "cannot list ~/.ssh")
 	}
 	for _, e := range entries {
-		name, ok := strings.CutSuffix(e.Name(), ".pub")
-		if !ok || e.IsDir() {
+		name, ok := strings.CutSuffix(e.Name, ".pub")
+		if !ok || e.Mode.IsDir() {
 			continue
 		}
-		data, err := readSmall(sc, path.Join(dir, e.Name()))
+		data, err := readSmall(ctx, sc, path.Join(dir, e.Name))
 		if err != nil {
 			continue
 		}
@@ -83,25 +84,25 @@ type CreatePlan struct {
 
 // PlanCreate describes making an ed25519 key pair ~/.ssh/name without a
 // passphrase, as a deploy key needs to work unattended.
-func (s *Service) PlanCreate(_ context.Context, serverID, name, comment string) (CreatePlan, error) {
+func (s *Service) PlanCreate(ctx context.Context, serverID, name, comment string) (CreatePlan, error) {
 	if !keyName.MatchString(name) || strings.HasSuffix(name, ".pub") || name == "authorized_keys" || name == "known_hosts" || name == "config" {
 		return CreatePlan{}, apperr.New(apperr.InvalidInput, "not a key file name")
 	}
 	if len(comment) > 100 || strings.ContainsAny(comment, "\r\n\x00") {
 		return CreatePlan{}, apperr.New(apperr.InvalidInput, "comment must be one short line")
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := conn.FilesFor(s.conns, serverID)
 	if err != nil {
 		return CreatePlan{}, err
 	}
-	home, err := sc.Getwd()
+	home, err := sc.Stat(ctx, ".")
 	if err != nil {
-		return CreatePlan{}, apperr.Wrap(apperr.Internal, "cannot find the home folder", err)
+		return CreatePlan{}, keyFileError(err, apperr.Internal, "cannot find the home folder")
 	}
-	dir := path.Join(home, ".ssh")
+	dir := path.Join(home.Path, ".ssh")
 	p := path.Join(dir, name)
 	for _, f := range []string{p, p + ".pub"} {
-		if _, err := sc.Lstat(f); err == nil {
+		if _, err := sc.Stat(ctx, f); err == nil {
 			return CreatePlan{}, apperr.New(apperr.FSExists, "a key with that name exists")
 		}
 	}

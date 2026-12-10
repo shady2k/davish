@@ -34,7 +34,7 @@ Nothing to install on the server.
 - **Locks when you step away.** A lock password of its own, Touch ID on macOS; it locks when the machine wakes, after idle time or with `⌘L`. Sessions keep running behind the lock, but nothing reaches a server until you unlock.
 - **Many servers, one desktop.** Each server is a workspace (`⌘1`…`⌘9`) that remembers its own windows. Copy files between servers by dragging them. Give a server a tag (`prod`, `staging`…) and a group, so a red `prod` stays on screen and servers sit in folders.
 - **Updates itself.** A new version shows its changes with Update, Later and Skip this version; Davish downloads it, checks its signature and restarts into it. No reinstalling.
-- **English, Vietnamese, Simplified Chinese, Spanish, German, Korean or French.** Pick the language in Settings; the first time, Davish follows your system's. Arabic is also available as a preview, with a right-to-left layout and English fallback for untranslated text. Spanish corrections are welcome in [#124](https://github.com/2hjaito/davish/issues/124).
+- **English, Vietnamese, Simplified Chinese, Spanish, German, Korean or French.** Pick the language in Settings; the first time, Davish follows your system's. Arabic is also available as a preview, with a right-to-left layout and English fallback for untranslated text. Brazilian Portuguese is a preview too: it was translated by an AI and has not been reviewed by a professional translator. Spanish corrections are welcome in [#124](https://github.com/2hjaito/davish/issues/124).
 - **Your `~/.ssh/config` works, and so does your Ansible inventory.** Import their hosts in one go, keys, `ProxyJump` and `ProxyCommand` included, a whole Ansible group at a time; Davish only reads the files. Servers behind a bastion connect through it, each hop with its own host key check, and the whole chain reconnects on its own.
 - **Take your setup with you.** Export your servers, groups and tags to one file sealed with a passphrase and import it on another computer, no account and no server in between. Import shows exactly what it will add, update or remove before it changes anything; passwords and private keys never go in the file.
 
@@ -70,7 +70,7 @@ Nothing to install on the server.
 - [Disk](FEATURES.md#disk): where the space goes as a tree, what could not be measured and why, delete and clean up
 - [Security](FEATURES.md#security): failed logins per hour and by address, users targeted, open sessions, ufw, fail2ban
 - [SSH keys](FEATURES.md#ssh-keys): authorized_keys, deploy keys, your own keys
-- [~/.ssh/config, Ansible and ProxyJump](FEATURES.md#sshconfig-ansible-and-proxyjump): import hosts from ssh config, an INI inventory, PuTTY, Tabby or Voltius, connect through a bastion
+- [~/.ssh/config, Ansible and ProxyJump](FEATURES.md#sshconfig-ansible-and-proxyjump): import hosts from ssh config, an INI inventory, PuTTY, Tabby, Voltius or FinalShell, connect through a bastion
 - [Export and import your setup](FEATURES.md#export-and-import-your-setup): servers, groups and tags in one encrypted `.davish` file, with a preview before anything changes
 
 **The desktop**
@@ -80,7 +80,7 @@ Nothing to install on the server.
 - [App lock](FEATURES.md#app-lock): Touch ID or a password, locks on wake
 - [Updates](FEATURES.md#updates): one click to a new version, signature checked
 - [Light and dark](FEATURES.md#light-and-dark): follows your system, or pick one
-- [Language](FEATURES.md#language): English, Vietnamese, Simplified Chinese, Spanish, German, Korean, French or Arabic (preview)
+- [Language](FEATURES.md#language): English, Vietnamese, Simplified Chinese, Spanish, German, Korean, French, Brazilian Portuguese (preview) or Arabic (preview)
 
 <table>
   <tr>

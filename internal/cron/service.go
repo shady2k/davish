@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"io"
+	"errors"
 	"path"
 	"sort"
 	"strconv"
@@ -12,10 +12,9 @@ import (
 	"time"
 	_ "time/tzdata" // the server's zone, whatever the user's OS ships
 
-	"github.com/pkg/sftp"
-
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -29,11 +28,6 @@ const SourceUser = "user"
 type Runner interface {
 	Run(ctx context.Context, serverID, app string, cmd shellx.Command) (audit.Result, error)
 	RunInput(ctx context.Context, serverID, app, line string, stdin []byte) (audit.Result, error)
-}
-
-// Conns hands out a server's shared SFTP client, to read system crontabs.
-type Conns interface {
-	SFTP(serverID string) (*sftp.Client, error)
 }
 
 // Job is one scheduled command.
@@ -83,13 +77,13 @@ type Table struct {
 // Service reads and edits crontabs on each server.
 type Service struct {
 	run   Runner
-	conns Conns
+	conns conn.TransportSource
 	root  Root
 	now   func() time.Time
 }
 
 // New creates the service.
-func New(run Runner, conns Conns) *Service {
+func New(run Runner, conns conn.TransportSource) *Service {
 	return &Service{run: run, conns: conns, now: time.Now}
 }
 
@@ -100,11 +94,14 @@ func (s *Service) List(ctx context.Context, serverID string) (Table, error) {
 	if err != nil {
 		return Table{}, err
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc := s.conns.Transport(serverID).SFTP()
+	if sc == nil {
+		return Table{}, conn.ErrUnsupported
+	}
+	loc, err := serverZone(ctx, sc)
 	if err != nil {
 		return Table{}, err
 	}
-	loc := serverZone(sc)
 	t := Table{Jobs: []Job{}, Env: []Env{}, Unreadable: []string{}, Zone: loc.String(), Version: version(text)}
 	now := s.now().In(loc)
 	t.add(SourceUser, text, false, now)
@@ -117,10 +114,20 @@ func (s *Service) List(ctx context.Context, serverID string) (Table, error) {
 		t.Root, t.RootVersion = true, version(rootText)
 		t.add(SourceRoot, rootText, false, now)
 	}
-	for _, p := range systemFiles(sc) {
-		data, err := readFile(sc, p)
-		if err != nil && access == rootOpen {
+	paths, err := systemFiles(ctx, sc)
+	if err != nil {
+		return Table{}, err
+	}
+	for _, p := range paths {
+		data, err := readFile(ctx, sc, p)
+		if err != nil && fatalFileError(err) {
+			return Table{}, err
+		}
+		if err != nil && access == rootOpen && !errors.Is(err, conn.ErrTruncated) {
 			data, _, err = s.readAsRoot(ctx, serverID, p)
+			if fatalFileError(err) {
+				return Table{}, err
+			}
 			if err == nil && data == "" {
 				err = errUnread
 			}
@@ -190,16 +197,19 @@ func (s *Service) userCrontab(ctx context.Context, serverID string) (string, boo
 
 // systemFiles lists /etc/crontab and the files cron reads in /etc/cron.d,
 // skipping package leftovers and editor backups as cron does.
-func systemFiles(sc *sftp.Client) []string {
+func systemFiles(ctx context.Context, sc conn.FileOps) ([]string, error) {
 	files := []string{"/etc/crontab"}
-	entries, err := sc.ReadDir("/etc/cron.d")
+	entries, err := sc.List(ctx, "/etc/cron.d")
 	if err != nil {
-		return files
+		if fatalFileError(err) {
+			return nil, err
+		}
+		return files, nil
 	}
 	var names []string
 	for _, e := range entries {
-		n := e.Name()
-		if e.IsDir() || strings.HasPrefix(n, ".") || strings.HasSuffix(n, "~") ||
+		n := e.Name
+		if e.Mode.IsDir() || strings.HasPrefix(n, ".") || strings.HasSuffix(n, "~") ||
 			strings.Contains(n, ".dpkg-") || strings.HasSuffix(n, ".rpmsave") || strings.HasSuffix(n, ".rpmnew") {
 			continue
 		}
@@ -209,33 +219,46 @@ func systemFiles(sc *sftp.Client) []string {
 	for _, n := range names {
 		files = append(files, path.Join("/etc/cron.d", n))
 	}
-	return files
+	return files, nil
 }
 
-func readFile(sc *sftp.Client, p string) (string, error) {
-	f, err := sc.Open(p)
+const maxCrontabBytes = 1 << 20
+
+func readFile(ctx context.Context, sc conn.FileOps, path string) (string, error) {
+	file, err := sc.Read(ctx, path, conn.ReadOptions{Range: &conn.ByteRange{Length: maxCrontabBytes + 1}})
 	if err != nil {
 		return "", err
 	}
-	defer f.Close() //nolint:errcheck // read only
-	data, err := io.ReadAll(io.LimitReader(f, 1<<20))
-	return string(data), err
+	if len(file.Data) > maxCrontabBytes {
+		return "", conn.ErrTruncated
+	}
+	return string(file.Data), nil
 }
 
 // serverZone is the zone cron schedules in: /etc/localtime's target, else
 // /etc/timezone, else UTC.
-func serverZone(sc *sftp.Client) *time.Location {
-	if target, err := sc.ReadLink("/etc/localtime"); err == nil {
-		if _, name, ok := strings.Cut(target, "zoneinfo/"); ok {
+func serverZone(ctx context.Context, sc conn.FileOps) (*time.Location, error) {
+	if info, err := sc.Stat(ctx, "/etc/localtime"); err == nil {
+		if _, name, ok := strings.Cut(info.LinkTarget, "zoneinfo/"); ok {
 			if loc, err := time.LoadLocation(name); err == nil {
-				return loc
+				return loc, nil
 			}
 		}
+	} else if fatalFileError(err) {
+		return nil, err
 	}
-	if data, err := readFile(sc, "/etc/timezone"); err == nil {
+	if data, err := readFile(ctx, sc, "/etc/timezone"); err == nil {
 		if loc, err := time.LoadLocation(strings.TrimSpace(data)); err == nil {
-			return loc
+			return loc, nil
 		}
+	} else if fatalFileError(err) {
+		return nil, err
 	}
-	return time.UTC
+	return time.UTC, nil
+}
+
+func fatalFileError(err error) bool {
+	var app *apperr.Error
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		(errors.As(err, &app) && (app.Code == apperr.ConnNotConnected || app.Code == apperr.SFTPUnavailable))
 }

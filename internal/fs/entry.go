@@ -3,6 +3,8 @@ package fs
 import (
 	iofs "io/fs"
 	"path"
+
+	"davish/internal/conn"
 )
 
 // POSIX file type and special bits, as sent in SFTP attributes.
@@ -21,27 +23,11 @@ const (
 )
 
 func toEntry(p string, fi iofs.FileInfo) Entry {
-	e := Entry{
-		Name:    path.Base(p),
-		Path:    p,
-		Size:    fi.Size(),
-		ModTime: fi.ModTime().Unix(),
-	}
-	if st, ok := fileStat(fi); ok {
-		e.UID, e.GID = st.UID, st.GID
-		e.Perm = st.Mode & 0o7777
-		e.Mode = lsMode(st.Mode)
-		e.Kind = kindOf(st.Mode)
-	} else {
-		// Servers always send permissions; this only guards odd ones.
-		e.Perm = uint32(fi.Mode().Perm())
-		e.Kind, e.Mode = KindFile, lsMode(sIFREG|e.Perm)
-		if fi.IsDir() {
-			e.Kind, e.Mode = KindDir, lsMode(sIFDIR|e.Perm)
-		}
-	}
-	e.Dir = e.Kind == KindDir
-	return e
+	st, _ := fileStat(fi)
+	return entryFromTransport(conn.FileInfo{
+		Path: p, Name: path.Base(p), Mode: fi.Mode(), POSIX: st,
+		Version: conn.FileVersion{Size: fi.Size(), ModTime: fi.ModTime().Unix()},
+	})
 }
 
 func kindOf(mode uint32) string {
@@ -95,4 +81,20 @@ func lsMode(mode uint32) string {
 	special(sISGID, 6, 's', 'S')
 	special(sISVTX, 9, 't', 'T')
 	return string(b)
+}
+
+func entryFromTransport(info conn.FileInfo) Entry {
+	e := Entry{Name: info.Name, Path: info.Path, Size: info.Version.Size, ModTime: info.Version.ModTime}
+	if st := info.POSIX; st != nil {
+		e.UID, e.GID = st.UID, st.GID
+		e.Perm, e.Mode, e.Kind = st.Mode&0o7777, lsMode(st.Mode), kindOf(st.Mode)
+	} else {
+		e.Perm = uint32(info.Mode.Perm())
+		e.Kind, e.Mode = KindFile, lsMode(sIFREG|e.Perm)
+		if info.Mode.IsDir() {
+			e.Kind, e.Mode = KindDir, lsMode(sIFDIR|e.Perm)
+		}
+	}
+	e.Dir = e.Kind == KindDir
+	return e
 }

@@ -42,6 +42,7 @@ import (
 	"davish/internal/store"
 	"davish/internal/sudo"
 	"davish/internal/svc"
+	davsync "davish/internal/sync"
 	"davish/internal/sysmon"
 	"davish/internal/term"
 	"davish/internal/transfer"
@@ -90,6 +91,10 @@ type App struct {
 	security    *security.Service
 	updates     *update.Service
 	diag        *diag.Service
+	// sync is the davish.app sign-in; idle unless sync is turned on.
+	sync *davsync.Auth
+	// syncKeys turns sync on and unlocks it on this computer.
+	syncKeys *davsync.Keys
 	// logFile is the app log, nil when it could not be opened.
 	logFile *applog.Writer
 	log     *slog.Logger
@@ -98,6 +103,25 @@ type App struct {
 	version      string
 	// webviewGPU is the Linux webview's GPU policy, empty elsewhere.
 	webviewGPU string
+}
+
+// lockOptions adds what seals the saved passwords to the lock's options. The
+// lock calls ServerIDs with its mutex held, so it reads the server store and
+// never the lock.
+func lockOptions(st *store.Store, secrets *store.Secrets, o lock.Options) lock.Options {
+	o.Sealer = secrets
+	o.ServerIDs = func() ([]string, error) {
+		servers, err := st.Servers(context.Background())
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]string, len(servers))
+		for i, s := range servers {
+			ids[i] = s.ID
+		}
+		return ids, nil
+	}
+	return o
 }
 
 // New wires the services with their config under os.UserConfigDir()/davish.
@@ -121,18 +145,25 @@ func New(version string) (*App, error) {
 		func() error {
 			a.databases.ForgetLogins()
 			return a.store.ForgetSecrets(context.Background())
-		}, lock.Options{})
+		}, lockOptions(a.store, a.secrets, lock.Options{EndSessions: a.endSessions, MarkerPath: filepath.Join(dir, "lock.on")}))
 	a.settings = store.NewSettings(dir, log)
 	a.wallpaper = wallpaper.New(dir)
 	a.keybindings = keybindings.New(dir)
-	hostKeys := conn.NewHostKeys(filepath.Join(dir, "known_hosts"))
+	// OpenSSH's files are read-only second sources for host keys.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = ""
+	}
+	hostKeys := conn.NewHostKeys(filepath.Join(dir, "known_hosts"), opensshKnownHosts(goruntime.GOOS, home)...)
+	hostKeys.LogTo(log)
 	a.conns = conn.NewManager(a.store, a.secrets, hostKeys, emitter{a}, log, conn.Options{})
 	a.terms = term.New(a.conns, emitter{a}, log)
 	a.sysmon = sysmon.New(a.conns, emitter{a}, log, sysmon.Options{Local: localmon.New()})
 	a.audit = audit.New(emitter{a})
-	runner := audit.NewRunner(a.conns, a.audit)
+	transport := conn.TransportSource(a.conns)
+	runner := audit.NewRunner(transport, a.audit)
 	runner.LogTo(log)
-	a.files = fs.New(a.conns, runner, log)
+	a.files = fs.New(transport, runner, log)
 	a.media = media.New(a.conns, a.lock, log)
 	// The emitter passes it every event, so it forgets a password when the
 	// session ends.
@@ -141,11 +172,11 @@ func New(version string) (*App, error) {
 	a.services = svc.New(runner)
 	a.services.UseRoot(a.sudo)
 	a.docker = docker.New(runner)
-	a.docker.UseConns(a.conns)
+	a.docker.UseConns(transport)
 	a.docker.UseRoot(a.sudo)
-	a.cron = cron.New(runner, a.conns)
+	a.cron = cron.New(runner, transport)
 	a.cron.UseRoot(a.sudo)
-	a.nginx = nginx.New(runner, a.conns, emitter{a})
+	a.nginx = nginx.New(runner, transport, emitter{a})
 	a.nginx.UseRoot(a.sudo)
 	a.nginx.UseEngine(a.docker)
 	a.keys = sshkeys.New(a.conns, runner)
@@ -176,6 +207,8 @@ func New(version string) (*App, error) {
 	if a.transfers, err = transfer.New(a.conns, emitter{a}, log, transfer.Options{}); err != nil {
 		return nil, err
 	}
+	a.sync = a.newSyncAuth()
+	a.syncKeys = davsync.NewKeys(a.sync)
 	return a, nil
 }
 
@@ -188,6 +221,7 @@ func (a *App) Startup(ctx context.Context) {
 
 // Shutdown is called by Wails before the process exits.
 func (a *App) Shutdown(_ context.Context) {
+	a.sync.Close()
 	a.lock.Close()
 	a.sysmon.Close()
 	a.logs.Close()
@@ -198,6 +232,18 @@ func (a *App) Shutdown(_ context.Context) {
 	a.tunnels.Close()
 	a.browser.Close()
 	a.conns.Close()
+}
+
+// endSessions closes what a locked Davish left open: connections, shells,
+// tunnels, Browser proxies and fleet runs. "Forgot password?" runs it
+// before it unlocks, or the person resetting would get back every root
+// shell that was open. The services stay usable, unlike at Shutdown.
+func (a *App) endSessions() {
+	a.fleet.StopAll()
+	a.terms.CloseAll()
+	a.tunnels.Close()
+	a.browser.Close()
+	a.conns.DisconnectAll()
 }
 
 // ErrorFormatter turns binding errors into what the frontend reads, and
@@ -259,4 +305,18 @@ func LogInfo(a *App, msg string, args ...any) {
 // method, so Wails does not bind it.
 func InitAgentEnv(a *App) {
 	conn.InitAgentEnv(a.log)
+}
+
+// opensshKnownHosts lists OpenSSH's known_hosts files on goos: the user's,
+// and the system-wide one where it has a fixed place. Windows has none: a
+// path without a drive letter names a folder on whatever drive is current.
+func opensshKnownHosts(goos, home string) []string {
+	var files []string
+	if home != "" {
+		files = append(files, filepath.Join(home, ".ssh", "known_hosts"))
+	}
+	if goos != "windows" {
+		files = append(files, "/etc/ssh/ssh_known_hosts")
+	}
+	return files
 }

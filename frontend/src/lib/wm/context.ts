@@ -5,6 +5,7 @@ import type { WindowState } from './windowManager.svelte'
 export interface WindowContext {
   readonly win: WindowState
   readonly focused: boolean
+  readonly embedded?: boolean
   readonly theme: 'light' | 'dark'
   /** On screen right now: not minimized, on the active server, app not hidden. Pollers stop when false. */
   readonly showing: boolean

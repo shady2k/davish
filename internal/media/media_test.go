@@ -20,11 +20,11 @@ import (
 // conns hands every server the same in-memory SFTP client.
 type conns struct{ c *sftp.Client }
 
-func (o conns) SFTP(string) (*sftp.Client, error) { return o.c, nil }
+func (o conns) StreamSFTP(string) (*sftp.Client, error) { return o.c, nil }
 
 type noConn struct{}
 
-func (noConn) SFTP(string) (*sftp.Client, error) { return nil, errors.New("not connected") }
+func (noConn) StreamSFTP(string) (*sftp.Client, error) { return nil, errors.New("not connected") }
 
 type gate struct{ locked bool }
 

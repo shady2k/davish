@@ -10,10 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pkg/sftp"
-
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -78,7 +77,7 @@ func RootWriteRefused(p string) bool {
 //
 // refused is then asked of p as written and of where it really is, so a
 // link such as /var/run -> /run cannot slip past it.
-func trusted(sc *sftp.Client, p string, refused func(string) bool) error {
+func trusted(sc conn.Filesystem, p string, refused func(string) bool) error {
 	p = path.Clean(p)
 	login, err := loginUID(sc)
 	if err != nil {
@@ -137,13 +136,14 @@ func trusted(sc *sftp.Client, p string, refused func(string) bool) error {
 
 // sharedDir tells a folder others may write: writable by everyone, or by
 // a group other than root's, and not sticky. In a sticky folder only an
-// entry's owner may rename it, and the owners are checked.
+// entry's owner may rename it, and the owners are checked. (Saving as
+// root; uploads and copies use sharedFor, which knows the login.)
 func sharedDir(mode, gid uint32) bool {
 	return mode&sISVTX == 0 && (mode&0o002 != 0 || (mode&0o020 != 0 && gid != 0))
 }
 
 // loginUID is the login user's uid: the owner of their home folder.
-func loginUID(sc *sftp.Client) (uint32, error) {
+func loginUID(sc conn.Filesystem) (uint32, error) {
 	home, err := sc.Getwd()
 	if err != nil {
 		return 0, apperr.Wrap(apperr.Internal, "cannot find the home folder", err)
@@ -169,7 +169,7 @@ func (s *Service) removeAsRoot(ctx context.Context, serverID, p, command string)
 	if s.root == nil {
 		return apperr.New(apperr.FSPermissionDenied, "permission denied")
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := s.filesystem(ctx, serverID)
 	if err != nil {
 		return err
 	}
@@ -202,19 +202,19 @@ type RootSavePlan struct {
 // PlanSaveAsRoot works out how p would be saved as root, without saving.
 // The file must exist: its owner and mode are kept, and the user must be
 // able to read it, as Editor showed it.
-func (s *Service) PlanSaveAsRoot(_ context.Context, serverID, p string, opts SaveOptions) (RootSavePlan, error) {
-	return s.planSaveAsRoot(serverID, p, opts, time.Now())
+func (s *Service) PlanSaveAsRoot(ctx context.Context, serverID, p string, opts SaveOptions) (RootSavePlan, error) {
+	return s.planSaveAsRoot(ctx, serverID, p, opts, time.Now())
 }
 
-func (s *Service) planSaveAsRoot(serverID, p string, opts SaveOptions, at time.Time) (RootSavePlan, error) {
+func (s *Service) planSaveAsRoot(ctx context.Context, serverID, p string, opts SaveOptions, at time.Time) (RootSavePlan, error) {
 	if err := CheckPath(p); err != nil {
 		return RootSavePlan{}, err
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := s.filesystem(ctx, serverID)
 	if err != nil {
 		return RootSavePlan{}, err
 	}
-	target, orig, err := writeTarget(sc, p)
+	target, orig, err := sc.ResolveReplacement(p)
 	if err != nil {
 		return RootSavePlan{}, err
 	}
@@ -228,14 +228,18 @@ func (s *Service) planSaveAsRoot(serverID, p string, opts SaveOptions, at time.T
 	if err := trusted(sc, target, RootWriteRefused); err != nil {
 		return RootSavePlan{}, err
 	}
-	if e := opts.Expect; e != nil && (int64(orig.Mtime) != e.ModTime || int64(orig.Size) != e.Size) { //nolint:gosec // sizes and times fit int64
+	if e := opts.Expect; e != nil && (orig.ModTime().Unix() != e.ModTime || orig.Size() != e.Size) {
 		return RootSavePlan{}, apperr.New(apperr.FSChanged, "the file changed on the server since it was opened")
 	}
 	plan := RootSavePlan{Target: target}
 	if opts.Backup {
 		plan.Backup = backupName(target, at)
 	}
-	plan.Command = rootSaveCommand(target, plan.Backup, orig.UID, orig.GID, orig.Mode)
+	attrs, ok := fileStat(orig)
+	if !ok {
+		return RootSavePlan{}, apperr.New(apperr.Internal, "server sent no file attributes")
+	}
+	plan.Command = rootSaveCommand(target, plan.Backup, attrs.UID, attrs.GID, attrs.Mode)
 	plan.Sudo = shellx.Cmd("sudo", "sh", "-c", plan.Command).String()
 	return plan, nil
 }
@@ -285,7 +289,7 @@ func (s *Service) SaveAsRoot(ctx context.Context, serverID, p string, data []byt
 		}
 		at = t
 	}
-	plan, err := s.planSaveAsRoot(serverID, p, opts, at)
+	plan, err := s.planSaveAsRoot(ctx, serverID, p, opts, at)
 	if err != nil {
 		return SaveResult{}, err
 	}
@@ -303,7 +307,7 @@ func (s *Service) SaveAsRoot(ctx context.Context, serverID, p string, data []byt
 	if err := exitError(res); err != nil {
 		return SaveResult{}, err
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := s.filesystem(ctx, serverID)
 	if err != nil {
 		return SaveResult{}, err
 	}

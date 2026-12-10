@@ -1,18 +1,12 @@
-package audit
+package conn
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
-
-	"golang.org/x/crypto/ssh"
-
-	"davish/internal/fakessh"
 )
 
 func needSh(t *testing.T) {
@@ -89,43 +83,5 @@ func TestPathSetupFindsContainerStationOnQNAPVolumesOnly(t *testing.T) {
 	}
 	if pathHas(got, filepath.Join(share, "Public/.qpkg/container-station/bin")) {
 		t.Errorf("PATH = %q takes programs from a share", got)
-	}
-}
-
-type oneClient struct{ c *ssh.Client }
-
-func (o oneClient) Client(string) (*ssh.Client, error) { return o.c, nil }
-
-// The runner sends every line with that PATH, and the log keeps the line
-// as written.
-func TestRunnerSendsTheLineWithThePathSetup(t *testing.T) {
-	var (
-		mu  sync.Mutex
-		got string
-	)
-	srv := fakessh.Start(t, func(ch ssh.Channel, req *ssh.Request) {
-		if req.WantReply {
-			req.Reply(req.Type == "exec", nil) //nolint:errcheck,gosec // the client may be gone
-		}
-		if req.Type == "exec" {
-			mu.Lock()
-			got = fakessh.Command(req)
-			mu.Unlock()
-			fakessh.Exit(ch, 0)
-		}
-	})
-	log := New(&recorder{})
-	r := NewRunner(oneClient{srv.Dial(t)}, log)
-
-	if _, err := r.RunLine(context.Background(), "s", "test", "docker ps"); err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if want := RemoteLine("docker ps"); got != want {
-		t.Fatalf("sent %q, want %q", got, want)
-	}
-	if e := log.Entries(); len(e) != 1 || e[0].Command != "docker ps" {
-		t.Fatalf("log = %+v, want the line as written", e)
 	}
 }

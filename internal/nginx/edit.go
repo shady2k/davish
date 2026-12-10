@@ -2,7 +2,8 @@ package nginx
 
 import (
 	"context"
-	"io"
+	"errors"
+	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"davish/internal/apperr"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -142,7 +144,7 @@ func applyEdit(config string, e SiteEdit) (string, error) {
 // PlanEdit describes a quick change to the site file at sitePath. backup
 // is the backup name of an earlier plan, to plan the same command again;
 // empty makes a new one.
-func (s *Service) PlanEdit(_ context.Context, serverID, sitePath string, e SiteEdit, backup string) (EditPlan, error) {
+func (s *Service) PlanEdit(ctx context.Context, serverID, sitePath string, e SiteEdit, backup string) (EditPlan, error) {
 	if err := checkSitePath(sitePath); err != nil {
 		return EditPlan{}, err
 	}
@@ -159,24 +161,22 @@ func (s *Service) PlanEdit(_ context.Context, serverID, sitePath string, e SiteE
 	if err != nil {
 		return EditPlan{}, err
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := conn.FilesFor(s.conns, serverID)
 	if err != nil {
 		return EditPlan{}, err
 	}
-	f, err := sc.Open(sitePath)
-	if err != nil {
+	b, err := readFile(ctx, sc, sitePath)
+	if errors.Is(err, os.ErrNotExist) {
 		return EditPlan{}, apperr.New(apperr.NotFound, "could not read the site file")
 	}
-	defer func() { _ = f.Close() }()
-	b, err := io.ReadAll(io.LimitReader(f, 1<<20))
 	if err != nil {
 		return EditPlan{}, err
 	}
-	after, err := applyEdit(string(b), e)
+	after, err := applyEdit(b, e)
 	if err != nil {
 		return EditPlan{}, err
 	}
-	p := EditPlan{Path: sitePath, Backup: backup, Before: string(b), After: after}
+	p := EditPlan{Path: sitePath, Backup: backup, Before: b, After: after}
 	p.Command, p.Sudo = editLine(p, false), editLine(p, true)
 	return p, nil
 }

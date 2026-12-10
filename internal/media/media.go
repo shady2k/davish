@@ -43,7 +43,7 @@ const Prefix = "/media/"
 
 // Conns hands out each server's SFTP client.
 type Conns interface {
-	SFTP(serverID string) (*sftp.Client, error)
+	StreamSFTP(serverID string) (*sftp.Client, error)
 }
 
 // Gate refuses while the app is locked.
@@ -174,7 +174,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	sc, err := s.conns.SFTP(t.serverID)
+	sc, err := s.conns.StreamSFTP(t.serverID)
 	if err != nil {
 		w.WriteHeader(http.StatusBadGateway)
 		return

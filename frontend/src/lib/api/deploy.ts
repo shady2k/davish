@@ -1,5 +1,6 @@
 // Typed wrappers for the deploy wizard binding (internal/app/deploy.go).
 import * as App from '../../../wailsjs/go/app/App'
+import { panelBinding } from './panel'
 import type { deploy } from '../../../wailsjs/go/models'
 
 /** The systemd service form (internal/deploy.Unit). */
@@ -47,4 +48,6 @@ export interface DeployPlan {
 }
 
 export const deployPlan = (spec: DeploySpec): Promise<DeployPlan> =>
-  App.DeployPlan(spec as deploy.Spec) as Promise<DeployPlan>
+  import.meta.env.MODE === 'panel'
+    ? panelBinding('DeployPlan', spec)
+    : (App.DeployPlan(spec as deploy.Spec) as Promise<DeployPlan>)

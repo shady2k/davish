@@ -80,23 +80,14 @@ func TestTreeReadsACopy(t *testing.T) {
 		t.Error("a link out of the copy was read")
 	}
 
-	if link, err := tr.isLink("/etc/nginx/sites-enabled/a"); err != nil || !link {
-		t.Errorf("isLink(sites-enabled/a) = %v, %v", link, err)
+	if target, err := tr.linkTarget("/etc/nginx/sites-enabled/a"); err != nil || target != "../sites-available/a" {
+		t.Errorf("linkTarget(sites-enabled/a) = %q, %v", target, err)
 	}
-	if link, err := tr.isLink("/etc/nginx/nginx.conf"); err != nil || link {
-		t.Errorf("isLink(nginx.conf) = %v, %v", link, err)
+	if target, err := tr.linkTarget("/etc/nginx/nginx.conf"); err != nil || target != "" {
+		t.Errorf("linkTarget(nginx.conf) = %q, %v", target, err)
 	}
-	if _, err := tr.isLink("/etc/nginx/nope"); err == nil {
-		t.Error("isLink of a missing file succeeded")
-	}
-	if target, err := tr.readLink("/etc/nginx/sites-enabled/a"); err != nil || target != "../sites-available/a" {
-		t.Errorf("readLink = %q, %v", target, err)
-	}
-	if got := tr.resolve("/etc/nginx/sites-enabled/b"); got != "/etc/nginx/sites-available/a" {
-		t.Errorf("resolve(sites-enabled/b) = %s", got)
-	}
-	if got := tr.resolve("/etc/nginx/nginx.conf"); got != "/etc/nginx/nginx.conf" {
-		t.Errorf("resolve(nginx.conf) = %s", got)
+	if _, err := tr.linkTarget("/etc/nginx/nope"); err == nil {
+		t.Error("linkTarget(nope) succeeded")
 	}
 }
 

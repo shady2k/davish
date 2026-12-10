@@ -21,9 +21,10 @@
   import './table.css'
   import { memPct, RANGES, type RangeKey, type Section, sectionLabels } from './types'
 
-  let { win }: AppProps = $props()
+  let { win, embedded }: AppProps = $props()
 
   const ctx = getWindowContext()
+  const inPanel = import.meta.env.MODE === 'panel'
 
   const saved = load('monitor', { section: 'overview' as Section, range: '5m' as RangeKey })
   let section = $state<Section>(saved.section in sectionLabels ? saved.section : 'overview')
@@ -34,7 +35,7 @@
   $effect(() => save('monitor', { section, range }))
 
   const server = $derived(servers.list.find((s) => s.id === win.serverID))
-  const connected = $derived(server?.state === 'connected')
+  const connected = $derived(inPanel || server?.state === 'connected')
 
   $effect(() => {
     if (connected) return metrics.watch(win.serverID)
@@ -60,7 +61,7 @@
 
   const groups = $derived<{ label: string; items: Item[] }[]>([
     {
-      label: server?.name ?? '',
+      label: embedded?.host ?? server?.name ?? '',
       items: [
         { id: 'overview', icon: 'grid' },
         { id: 'processes', icon: 'list' },
@@ -148,7 +149,11 @@
             hint={t.monitor.unsupportedHint}
           />
         {:else}
-          <Empty icon="server" title={t.monitor.noReadings} hint={t.monitor.noReadingsHint} />
+          <Empty
+            icon="server"
+            title={t.monitor.noReadings}
+            hint={inPanel ? (status.message ?? t.monitor.noReadingsHint) : t.monitor.noReadingsHint}
+          />
         {/if}
       {:else if section === 'processes'}
         <ProcessesView serverID={win.serverID} paused={frozen !== null || !ctx.showing} />

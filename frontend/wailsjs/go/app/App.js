@@ -402,6 +402,18 @@ export function FilesWrite(arg1, arg2, arg3) {
   return window['go']['app']['App']['FilesWrite'](arg1, arg2, arg3);
 }
 
+export function FinalShellDir() {
+  return window['go']['app']['App']['FinalShellDir']();
+}
+
+export function FinalShellPickFolder(arg1) {
+  return window['go']['app']['App']['FinalShellPickFolder'](arg1);
+}
+
+export function FinalShellSessions(arg1) {
+  return window['go']['app']['App']['FinalShellSessions'](arg1);
+}
+
 export function FleetCheck(arg1, arg2) {
   return window['go']['app']['App']['FleetCheck'](arg1, arg2);
 }
@@ -478,12 +490,20 @@ export function GitStatus(arg1, arg2) {
   return window['go']['app']['App']['GitStatus'](arg1, arg2);
 }
 
+export function HostKeyChange(arg1) {
+  return window['go']['app']['App']['HostKeyChange'](arg1);
+}
+
 export function ImportAnsibleHosts(arg1, arg2) {
   return window['go']['app']['App']['ImportAnsibleHosts'](arg1, arg2);
 }
 
 export function ImportApply(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['ImportApply'](arg1, arg2, arg3, arg4);
+}
+
+export function ImportFinalShellSessions(arg1, arg2) {
+  return window['go']['app']['App']['ImportFinalShellSessions'](arg1, arg2);
 }
 
 export function ImportPickFile(arg1) {
@@ -822,6 +842,10 @@ export function ReorderServers(arg1) {
   return window['go']['app']['App']['ReorderServers'](arg1);
 }
 
+export function ReplaceHostKey(arg1, arg2, arg3) {
+  return window['go']['app']['App']['ReplaceHostKey'](arg1, arg2, arg3);
+}
+
 export function SSHConfigHosts() {
   return window['go']['app']['App']['SSHConfigHosts']();
 }
@@ -920,6 +944,46 @@ export function SudoSetPassword(arg1, arg2) {
 
 export function SudoState(arg1) {
   return window['go']['app']['App']['SudoState'](arg1);
+}
+
+export function SyncCancelSignIn() {
+  return window['go']['app']['App']['SyncCancelSignIn']();
+}
+
+export function SyncKeysStatus() {
+  return window['go']['app']['App']['SyncKeysStatus']();
+}
+
+export function SyncRefresh() {
+  return window['go']['app']['App']['SyncRefresh']();
+}
+
+export function SyncSaveKit(arg1, arg2) {
+  return window['go']['app']['App']['SyncSaveKit'](arg1, arg2);
+}
+
+export function SyncSetUp(arg1) {
+  return window['go']['app']['App']['SyncSetUp'](arg1);
+}
+
+export function SyncSignIn() {
+  return window['go']['app']['App']['SyncSignIn']();
+}
+
+export function SyncSignOut() {
+  return window['go']['app']['App']['SyncSignOut']();
+}
+
+export function SyncStatus() {
+  return window['go']['app']['App']['SyncStatus']();
+}
+
+export function SyncUnlock(arg1, arg2) {
+  return window['go']['app']['App']['SyncUnlock'](arg1, arg2);
+}
+
+export function SyncUnlockRecovery(arg1) {
+  return window['go']['app']['App']['SyncUnlockRecovery'](arg1);
 }
 
 export function TabbyConfigPath() {

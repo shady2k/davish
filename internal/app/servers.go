@@ -20,9 +20,6 @@ type ServerInput struct {
 	store.Server
 	Password   string `json:"password"`
 	Passphrase string `json:"passphrase"`
-	// ProxyTyped is set when the user typed or changed the proxy command in
-	// the dialog, which makes it theirs to run (ADR 0031). Imports leave it unset.
-	ProxyTyped bool `json:"proxyTyped"`
 }
 
 // ListServers returns saved servers in display order with their state.
@@ -39,11 +36,13 @@ func (a *App) ListServers() ([]ServerView, error) {
 }
 
 // SaveServer adds or updates a server and stores any secret given with it.
+// A new or changed proxy command is saved unconfirmed: the caller cannot
+// vouch for it, so the user confirms it before it first runs (ADR 0031).
 func (a *App) SaveServer(in ServerInput) (ServerView, error) {
 	if err := a.lock.Check(); err != nil {
 		return ServerView{}, err
 	}
-	srv, err := a.store.SaveWith(a.ctx, in.Server, store.SaveOptions{ProxyTyped: in.ProxyTyped})
+	srv, err := a.store.Save(a.ctx, in.Server)
 	if err != nil {
 		return ServerView{}, err
 	}
@@ -121,6 +120,25 @@ func (a *App) AcceptHostKey(id, fingerprint string) error {
 	// keys, a refused login) shows in the server's own error dialog through
 	// conn:status; returning it here put it in the host key dialog too, as
 	// "Something went wrong" over a step that had worked.
+	_ = a.conns.Connect(a.ctx, id) //nolint:errcheck // reported through conn:status
+	return nil
+}
+
+// HostKeyChange shows the key a server presented when it no longer matched
+// the pinned one, and the pinned keys a replacement would remove.
+func (a *App) HostKeyChange(id string) (conn.HostKeyChange, error) {
+	return a.conns.HostKeyChange(id)
+}
+
+// ReplaceHostKey removes the pinned keys the person saw (old) and trusts the
+// new key, then connects. Both lists must still match what was shown.
+func (a *App) ReplaceHostKey(id, fingerprint string, old []string) error {
+	if err := a.lock.Check(); err != nil {
+		return err
+	}
+	if err := a.conns.ReplaceHostKey(id, fingerprint, old); err != nil {
+		return err
+	}
 	_ = a.conns.Connect(a.ctx, id) //nolint:errcheck // reported through conn:status
 	return nil
 }

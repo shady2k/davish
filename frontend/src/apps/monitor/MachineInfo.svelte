@@ -2,7 +2,7 @@
   import type { DiskUse } from '../../lib/api/docker'
   import { toUserError } from '../../lib/api/errors'
   import { monitorSystemInfo, type SystemInfo } from '../../lib/api/monitor'
-  import { hasRuntime } from '../../lib/api/runtime'
+  import { hasMonitorBackend } from '../../lib/api/monitor'
   import { formatBytes, formatDuration, formatPct } from '../../lib/format'
   import { locale, t } from '../../lib/i18n'
   import type { Sample } from '../../lib/stores/metrics.svelte'
@@ -36,7 +36,7 @@
     info = null
     error = ''
     docker = null
-    const load = hasRuntime ? monitorSystemInfo(id) : Promise.resolve(mockInfo)
+    const load = hasMonitorBackend ? monitorSystemInfo(id) : Promise.resolve(mockInfo)
     load.then(
       (i) => {
         if (!stopped) info = i

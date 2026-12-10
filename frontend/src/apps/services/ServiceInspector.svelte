@@ -31,6 +31,8 @@
 
   let { serverID, unit, onchanged }: Props = $props()
 
+  const inPanel = import.meta.env.MODE === 'panel'
+
   let status = $state.raw<UnitStatus | null>(null)
   let journal = $state.raw<Journal | null>(null)
   let error = $state('')
@@ -112,22 +114,24 @@
     }
   }
 
+  async function authorize(command: string, act: () => Promise<void>) {
+    if (!inPanel) return withSudo(serverID, command, act)
+    await act()
+    return true
+  }
+
   async function remove(plan: RemovePlan) {
     removing = null
     removeBusy = true
     needsRoot = ''
     flash = null
     try {
-      if (
-        !(await withSudo(serverID, plan.sudo, () =>
-          backend.remove(serverID, plan.unit, plan.command),
-        ))
-      )
+      if (!(await authorize(plan.sudo, () => backend.remove(serverID, plan.unit, plan.command))))
         return
       flash = { text: t.services.removed[plan.mode](shortName(plan.unit)), ok: true }
     } catch (e) {
       const ue = toUserError(e)
-      if (ue.code === 'CMD_NEEDS_ROOT') needsRoot = plan.sudo
+      if (!inPanel && ue.code === 'CMD_NEEDS_ROOT') needsRoot = plan.sudo
       else flash = { text: ue.message, ok: false }
     } finally {
       removeBusy = false
@@ -142,14 +146,13 @@
     flash = null
     const name = plan.unit
     try {
-      if (!(await withSudo(serverID, plan.sudo, () => backend.act(serverID, name, plan.action))))
-        return
+      if (!(await authorize(plan.sudo, () => backend.act(serverID, name, plan.action)))) return
       if (unit.name === name)
         flash = { text: t.services.done[plan.action](shortName(name)), ok: true }
     } catch (e) {
       const ue = toUserError(e)
       if (unit.name !== name) return
-      if (ue.code === 'CMD_NEEDS_ROOT') needsRoot = plan.sudo
+      if (!inPanel && ue.code === 'CMD_NEEDS_ROOT') needsRoot = plan.sudo
       else flash = { text: `${ue.message} ${t.services.failedHint}`, ok: false }
     } finally {
       busy = null
@@ -234,7 +237,8 @@
           <button
             type="button"
             class="link"
-            title={t.services.openFile}
+            title={inPanel ? t.errors.PLATFORM_UNSUPPORTED : t.services.openFile}
+            disabled={inPanel}
             onclick={() => openFileInEditor(serverID, status!.file)}>{status.file}</button
           >
         </dd>
@@ -257,7 +261,8 @@
       type="button"
       class="icon-btn"
       aria-label={t.logs.openInLogs}
-      title={t.logs.openInLogs}
+      title={inPanel ? t.errors.PLATFORM_UNSUPPORTED : t.logs.openInLogs}
+      disabled={inPanel}
       onclick={() => openLogs(serverID, { kind: 'journal', target: unit.name })}
     >
       <Icon name="logs" size={13} strokeWidth={2.2} />
@@ -268,8 +273,12 @@
   {:else if !journal}
     <p class="muted small">{t.services.logLoading}</p>
   {:else if journal.restricted}
-    <NeedsRoot {serverID} command={journal.sudo} message={t.services.logRestricted} />
-    {#if journal.askSudo}
+    {#if inPanel}
+      <p class="muted small">{t.services.logRestricted}</p>
+    {:else}
+      <NeedsRoot {serverID} command={journal.sudo} message={t.services.logRestricted} />
+    {/if}
+    {#if !inPanel && journal.askSudo}
       <button
         type="button"
         class="btn sudo"

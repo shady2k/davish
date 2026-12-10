@@ -7,6 +7,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -176,7 +177,7 @@ func (s *Service) plan(ctx context.Context, serverID string, c Change, stamp tim
 	if exists {
 		home := rootHome
 		if !root {
-			if home, err = s.home(serverID); err != nil {
+			if home, err = s.home(ctx, serverID); err != nil {
 				return Plan{}, "", err
 			}
 		}
@@ -214,14 +215,14 @@ func findJob(cur, source, id string) (int, error) {
 	return 0, apperr.New(apperr.FSStale, "the job changed since it was shown")
 }
 
-func (s *Service) home(serverID string) (string, error) {
-	sc, err := s.conns.SFTP(serverID)
+func (s *Service) home(ctx context.Context, serverID string) (string, error) {
+	sc := s.conns.Transport(serverID).SFTP()
+	if sc == nil {
+		return "", conn.ErrUnsupported
+	}
+	home, err := sc.Stat(ctx, ".")
 	if err != nil {
 		return "", err
 	}
-	home, err := sc.Getwd()
-	if err != nil {
-		return "", apperr.Wrap(apperr.Internal, "cannot find the home folder", err)
-	}
-	return home, nil
+	return home.Path, nil
 }

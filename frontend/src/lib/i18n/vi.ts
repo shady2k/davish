@@ -141,6 +141,7 @@ const vi = {
   },
   common: {
     resizeSplit: 'Kéo để đổi độ rộng danh sách',
+    resizeSidebar: 'Kéo để đổi độ rộng thanh bên',
     cancel: 'Hủy',
     refresh: 'Làm mới',
     needsRoot: 'Server cần quyền root cho thao tác này.',
@@ -202,6 +203,9 @@ const vi = {
     badAddress: 'Chỉ mở được localhost:<cổng> của server, qua http.',
     offline: 'Server chưa kết nối',
     offlineHint: 'Trình duyệt dùng kết nối SSH của server.',
+    outside: 'Đã mở trong trình duyệt của bạn',
+    outsideHint: 'Trên Linux, trang mở trong trình duyệt mặc định, qua cùng proxy trên máy này.',
+    openAgain: 'Mở lại',
   },
   security: {
     offline: 'Server chưa kết nối',
@@ -740,7 +744,6 @@ const vi = {
     branchCurrent: 'đang dùng',
     branchRemote: 'trên remote',
     install: (cmd: string) => `Cài dependency (${cmd})`,
-    installHint: 'Mở Terminal tại repo với lệnh điền sẵn, bạn tự nhấn Enter để chạy và xem output.',
     deploy: {
       open: 'Deploy…',
       title: (repo: string) => `Triển khai ${repo}`,
@@ -780,6 +783,7 @@ const vi = {
     },
     clone: {
       more: 'Thêm',
+      button: 'Clone',
       title: { clone: 'Clone repo…', init: 'Repo mới (git init)…', remote: 'Đặt remote…' },
       url: 'URL repo (SSH hoặc HTTPS)',
       urlOptional: 'URL remote (không bắt buộc)',
@@ -946,6 +950,15 @@ const vi = {
     maximize: 'Phóng to',
     restore: 'Thu về kích thước cũ',
     close: 'Đóng Davish',
+    mascot: {
+      states: {
+        idle: 'nhàn rỗi',
+        normal: 'bình thường',
+        high: 'cao',
+        overload: 'quá tải',
+      },
+      aria: (label: string, state: string, value: string) => `${label}: ${state}, ${value}`,
+    },
     stats: {
       names: {
         cpu: 'CPU',
@@ -1897,6 +1910,14 @@ const vi = {
       'Không thấy config.yaml của Tabby: hãy chọn file đó (Tabby bản portable để nó trong data/ cạnh ứng dụng).',
     tabbyEmpty: 'File này không có profile SSH nào.',
     tabbyChooseTitle: 'Chọn config.yaml của Tabby',
+    tabFinalShell: 'FinalShell',
+    finalShellLead:
+      'Kết nối lưu trong FinalShell; thư mục thành nhóm. Chỉ đọc: không đọc mật khẩu hay khóa.',
+    finalShellNotFound:
+      'Không thấy: hãy chọn thư mục dữ liệu của FinalShell (trên Windows là nơi cài).',
+    finalShellEmpty: 'Không có kết nối SSH nào.',
+    finalShellChooseTitle: 'Chọn thư mục dữ liệu của FinalShell',
+    chooseFolder: 'Chọn thư mục…',
     voltiusLead:
       'File xuất từ Voltius (Settings → Import/Export → Export, JSON). Thư mục thành group. Bản xuất thường chứa mật khẩu và khóa ở dạng văn bản thuần: xóa file khi xong, hoặc xuất bản có mã hóa.',
     voltiusNoFile: 'Chưa chọn file xuất',
@@ -1997,6 +2018,7 @@ const vi = {
     confirmDeleteButton: 'Xóa',
   },
   connError: {
+    viewNewKey: 'Xem key mới…',
     title: (name: string) => `Không kết nối được “${name}”`,
     hint: 'Ô bên dưới ghi rõ lỗi gì. Sao chép rồi gửi kèm khi báo lỗi: trong đó không có mật khẩu, key, địa chỉ server hay tên user.',
     copy: 'Sao chép lỗi',
@@ -2017,14 +2039,27 @@ const vi = {
     fingerprint: 'Fingerprint',
     accept: 'Tin tưởng và kết nối',
     reject: 'Hủy',
+    changed: {
+      title: (name: string) => `Host key của ${name} đã đổi`,
+      warn: 'Key server vừa đưa ra khác key Davish đã lưu. Có thể server được cài lại hoặc đổi key, nhưng cũng có thể có người đứng giữa đang đọc trộm kết nối. Chỉ thay khi bạn biết vì sao key đổi và đã so vân tay mới với vân tay trên chính server.',
+      check: 'Trên server, lệnh này in vân tay thật để so:',
+      host: 'Server',
+      remove: 'Sẽ xóa khỏi known_hosts của Davish',
+      add: 'Key mới server đưa ra',
+      type: (host: string) => `Gõ ${host} để xác nhận`,
+      replace: 'Thay key và kết nối',
+      loading: 'Đang đọc key…',
+      none: 'Davish không giữ key nào khác cho server này.',
+    },
   },
   proxyConfirm: {
     title: (name: string) => `Chạy lệnh này để kết nối tới ${name}?`,
-    body: 'Server này được kết nối qua một lệnh chạy trên máy này, như ssh làm với ProxyCommand. Lệnh không được gõ ở đây (ví dụ nhập từ file cấu hình), nên Davish hỏi một lần. Đây là dòng sẽ chạy:',
+    body: 'Server này được kết nối qua một lệnh chạy trên máy này, như ssh làm với ProxyCommand. Davish hỏi một lần trước khi chạy lệnh lần đầu, dù bạn tự gõ hay nhập từ file cấu hình. Đây là dòng sẽ chạy:',
     action: 'Chạy và nhớ',
     note: 'Davish sẽ hỏi lại nếu lệnh thay đổi.',
   },
   notifications: {
+    clearAll: 'Xóa tất cả',
     showDisk: 'Xem ổ đĩa',
     title: 'Thông báo',
     empty: 'Không có thông báo',
@@ -2207,6 +2242,7 @@ const vi = {
     copy: 'Sao chép',
     paste: 'Dán',
     selectAll: 'Chọn tất cả',
+    inputRefused: 'Không gõ lệnh này: có ký tự điều khiển',
     mockBanner:
       '\x1b[33mPhiên mô phỏng:\x1b[0m không có kết nối SSH thật. Gõ \x1b[1mhelp\x1b[0m để xem lệnh.',
   },
@@ -2438,6 +2474,81 @@ const vi = {
     openFolder: 'Mở thư mục',
     route: (from: string, to: string) => `${from} → ${to}`,
   },
+  sync: {
+    title: 'Tài khoản davish.app',
+    beta: 'Beta',
+    intro:
+      'Liên kết máy này với tài khoản davish.app. Đồng bộ server, cài đặt và lệnh đã lưu (mã hóa đầu-cuối) sẽ có ở các bước sau của bản beta. Không đăng nhập thì Davish vẫn dùng như cũ, không gì rời khỏi máy.',
+    signIn: 'Đăng nhập',
+    create: 'Tạo tài khoản',
+    waiting: 'Xác nhận mã này trên davish.app',
+    codeHint: 'Chỉ xác nhận khi trình duyệt hiện đúng mã này.',
+    openAgain: 'Mở lại trang',
+    signedInAs: (email: string) => `Đã đăng nhập: ${email}`,
+    devices: (n: number) =>
+      n === 1 ? '1 thiết bị đang đăng nhập' : `${n} thiết bị đang đăng nhập`,
+    signOut: 'Đăng xuất',
+    signOutHint: 'Đăng xuất vẫn giữ nguyên mọi server, cài đặt và lệnh đã lưu trên máy này.',
+    noKeychain:
+      'Máy này không có keychain nên không lưu được phiên đăng nhập: lần mở Davish sau phải đăng nhập lại.',
+    keys: {
+      title: 'Đồng bộ mã hóa',
+      noneIntro:
+        'Bật sync để đặt passphrase cho tài khoản. Dữ liệu được mã hóa trên máy trước khi gửi đi; server không đọc được.',
+      turnOn: 'Bật sync…',
+      passphrase: 'Passphrase',
+      passphraseHint:
+        'Ít nhất 10 ký tự, khác mật khẩu đăng nhập davish.app. Davish không bao giờ gửi passphrase đi.',
+      repeat: 'Nhập lại passphrase',
+      mismatch: 'Hai passphrase chưa khớp.',
+      create: 'Tạo khóa',
+      working: 'Đang làm…',
+      kitTitle: 'Bộ khẩn cấp',
+      kitIntro:
+        'Chỉ hiện một lần. Cất ở nơi an toàn, ngoài máy này: in ra giấy hoặc lưu trong trình quản lý mật khẩu.',
+      secretKey: 'Secret Key',
+      secretKeyHint: 'Cần cùng passphrase khi thêm máy mới.',
+      recoveryKey: 'Recovery key',
+      recoveryKeyHint: 'Mở được tài khoản khi quên passphrase.',
+      warning: 'Davish không khôi phục được dữ liệu nếu bạn mất cả passphrase lẫn recovery key.',
+      copy: 'Sao chép',
+      copied: 'Đã sao chép',
+      save: 'Lưu ra file…',
+      saveTitle: 'Lưu Bộ khẩn cấp',
+      saved: (path: string) => `Đã lưu: ${path}`,
+      confirm: 'Tôi đã cất Bộ khẩn cấp ở nơi an toàn',
+      done: 'Xong',
+      lockedIntro:
+        'Tài khoản đã bật sync. Mở khóa trên máy này bằng passphrase và Secret Key trong Bộ khẩn cấp.',
+      unlock: 'Mở khóa',
+      useRecovery: 'Dùng recovery key',
+      usePassphrase: 'Dùng passphrase và Secret Key',
+      unlocked: 'Sync đã mở khóa trên máy này.',
+      unlockedHint: 'Dữ liệu chưa được đồng bộ: phần đó đến ở các bước sau của bản beta.',
+      fileHead: 'Bộ khẩn cấp Davish',
+      fileMade: (date: string, email: string) => `Tạo lúc ${date} cho ${email}`,
+      fileKeep:
+        'Giữ file này ở nơi an toàn, ngoài máy tính. Ai có Secret Key này và passphrase của bạn, hoặc có recovery key, sẽ mở được dữ liệu đã đồng bộ.',
+      errors: {
+        passphrase_short: 'Passphrase cần ít nhất 10 ký tự.',
+        passphrase_common: 'Passphrase này quá phổ biến. Hãy chọn một câu của riêng bạn.',
+        keys_exist: 'Tài khoản đã bật sync từ máy khác. Hãy mở khóa bằng Bộ khẩn cấp.',
+        wrong_unlock: 'Passphrase, Secret Key hoặc recovery key không đúng.',
+        key_typo: 'Khóa gõ chưa đúng. Kiểm tra lại từng ký tự.',
+        key_changed:
+          'Khóa của tài khoản khác với lần trước trên máy này, nên Davish dừng sync. Hãy kiểm tra từ một máy khác của bạn.',
+        new_epoch: 'Tài khoản vừa đổi khóa và bản Davish này chưa theo được. Hãy cập nhật Davish.',
+      },
+    },
+    errors: {
+      denied: 'Lần đăng nhập đã bị từ chối trên davish.app.',
+      expired: 'Mã đã hết hạn. Hãy đăng nhập lại.',
+      signed_out: 'Máy này đã bị đăng xuất khỏi davish.app. Hãy đăng nhập lại.',
+      network: 'Không kết nối được davish.app. Kiểm tra mạng rồi thử lại.',
+      bad_server: 'davish.app trả lời điều không mong đợi nên Davish đã dừng.',
+      rate_limited: 'Thử quá nhiều lần. Đợi một lát rồi thử lại.',
+    },
+  },
   settings: {
     general: 'Chung',
     keyboard: 'Bàn phím',
@@ -2482,6 +2593,7 @@ const vi = {
       ko: '한국어',
       fr: 'Français',
       ar: 'العربية',
+      pt: 'Português (Brasil)',
     },
     langRestart:
       'Davish sẽ khởi động lại: terminal và chuyển file đang chạy sẽ dừng, server tự kết nối lại.',
@@ -2552,6 +2664,20 @@ const vi = {
     wallpaperDimHint: 'Làm tối ảnh để icon và chữ dễ đọc.',
     wallpaperHidden: 'Preset hiện tại đang ẩn ảnh. Bật Ảnh nền trong mục Hiệu năng.',
     menubar: 'Thanh menu',
+    mascotTitle: 'Linh vật báo tải',
+    mascotHint:
+      'Một linh vật nhỏ trên menu bar, đổi biểu cảm theo mức tải của từng chỉ số. Tắt để quay lại ô tròn.',
+    reorder: 'Kéo để đổi thứ tự',
+    mascotPick: 'Chọn linh vật',
+    mascotOff: 'Tắt',
+    mascotNames: {
+      cat: 'Mèo',
+      chick: 'Gà con',
+      frog: 'Ếch',
+      dracula: 'Dracula',
+      owl: 'Cú',
+      penguin: 'Cánh cụt',
+    },
     menubarStats: 'Số liệu trên thanh menu',
     menubarStatsHint:
       'Rê chuột vào một số liệu để xem biểu đồ 15 phút. GPU và Swap chỉ hiện khi server có.',
@@ -2587,8 +2713,12 @@ const vi = {
     editorIndents: { '2': '2 dấu cách', '4': '4 dấu cách', tab: 'Tab' },
     termFont: 'Font chữ',
     termFontHint:
-      'Một font đã cài trên máy này, chỉ cho Terminal. Để trống để dùng font mono bên dưới.',
+      'Một font đã cài trên máy này, chỉ cho Terminal. Để trống để dùng font mono trong Giao diện.',
     termFontPlaceholder: 'Mặc định',
+    systemFont: 'Font đã cài',
+    systemFontHint:
+      'Font đã cài trên máy này cho chữ mono trong Terminal, Editor và Logs. Để trống để dùng font mặc định của hệ thống.',
+    systemFontPlaceholder: 'Mặc định hệ thống',
     termCursor: 'Con trỏ',
     termCursors: { bar: 'Thanh', block: 'Khối', underline: 'Gạch chân' },
     termBlink: 'Con trỏ nhấp nháy',
@@ -2656,6 +2786,9 @@ const vi = {
       'Hỏi GitHub Releases lúc mở app và mỗi 6 giờ. Đây là kết nối ra Internet duy nhất ngoài SSH; không gửi thông tin gì về bạn.',
     version: (v: string) => `Davish ${v}`,
     checkNow: 'Kiểm tra ngay',
+    gitAvatars: 'Ảnh tác giả trong Git',
+    gitAvatarsHint:
+      'Tải ảnh của tác giả commit và tài khoản GitHub của bạn từ GitHub và Gravatar; hai nơi này sẽ thấy tên tài khoản GitHub hoặc mã băm của email. Tắt thì Git chỉ hiện chữ viết tắt và Davish không kết nối tới đó.',
     lockAfters: { 0: 'Không', 5: '5 phút', 15: '15 phút', 30: '30 phút', 60: '1 giờ' },
     sudoPrompt: 'Nhập mật khẩu sudo trong Davish',
     sudoPromptHint:
@@ -3876,6 +4009,8 @@ const vi = {
   errors: {
     INTERNAL: 'Đã có lỗi xảy ra.',
     CONN_HOSTKEY_CHANGED: 'Host key của server đã thay đổi. Kết nối bị từ chối để bảo vệ bạn.',
+    CONN_HOSTKEY_OPENSSH:
+      'known_hosts của OpenSSH từ chối khoá của server này: nó giữ một khoá khác cho host, hoặc đánh dấu khoá này @revoked. Log ghi rõ dòng nào. Nếu server đã cài lại, xoá dòng cũ bằng ssh-keygen -R rồi kết nối lại.',
     CONN_AUTH_FAILED: 'Xác thực thất bại. Kiểm tra user, key hoặc mật khẩu.',
     CONN_HOSTKEY_UNKNOWN: 'Server này chưa từng kết nối. Hãy kiểm tra và chấp nhận host key.',
     CONN_UNREACHABLE: 'Không kết nối được tới server. Kiểm tra host, port và mạng.',
@@ -3902,8 +4037,12 @@ const vi = {
     FS_TOO_LARGE: 'File quá lớn để mở trực tiếp. Hãy tải về.',
     FS_STALE: 'File hoặc thư mục đã thay đổi từ lúc bạn xác nhận. Hãy thử lại.',
     FS_CHANGED: 'File đã bị thay đổi trên server từ lúc bạn mở.',
+    FS_REPLACED:
+      'Có người đã thay file trong lúc Davish đang đặt nó vào vị trí, nên file có thể không chứa nội dung bạn đã gửi. Hãy kiểm tra ai khác có thể thay đổi thư mục này.',
     FS_PROTECTED:
       'Davish không làm việc này bằng quyền root: đường dẫn là phần sống còn của hệ thống, hoặc đi qua link hay thư mục mà user khác sở hữu hoặc ghi được, người đó có thể đổi hướng root sang chỗ khác. Nếu chắc chắn, hãy dùng sudoedit hoặc sudo trong Terminal.',
+    FS_SHARED_FOLDER:
+      'Người dùng khác có thể đổi tên các mục trong thư mục này hoặc trên đường dẫn tới nó, nên Davish không tạo thư mục ở đó: họ có thể chuyển nội dung Davish ghi sang chỗ khác. Hãy tải lên hoặc sao chép từng tệp một, hoặc vào thư mục mà chỉ bạn mới thay đổi được.',
     CMD_NEEDS_ROOT: 'Lệnh này cần quyền root.',
     CMD_MISSING: 'Server chưa cài chương trình cần cho thao tác này (ví dụ zip).',
     CMD_TOO_OLD:
@@ -3936,6 +4075,8 @@ const vi = {
     GIT_REMOTE_FAILED: 'Không kết nối được tới remote.',
     UPDATE_UNAVAILABLE: 'Không kiểm tra được bản cập nhật (GitHub không trả lời).',
     UPDATE_UNSIGNED: 'Bản này chưa được ký để tự cập nhật. Hãy tải từ trang phát hành.',
+    UPDATE_VERSION_MISMATCH:
+      'File của bản phát hành này thuộc phiên bản khác nên Davish không cài đặt.',
     UPDATE_BAD_SIGNATURE:
       'File tải về không khớp chữ ký nên không được cài. Hãy tải từ trang phát hành.',
     UPDATE_NO_WRITE:

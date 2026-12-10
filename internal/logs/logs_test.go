@@ -41,7 +41,7 @@ func TestReadLines(t *testing.T) {
 	long := strings.Repeat("x", MaxLine+5000)
 	in := "one\r\ntwo\n\n" + long + "\nlast without newline"
 	var got []string
-	if err := readLines(strings.NewReader(in), func(l string) { got = append(got, l) }); err != nil {
+	if err := ReadLines(strings.NewReader(in), func(l string) { got = append(got, l) }); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"one", "two", "", long[:MaxLine], "last without newline"}

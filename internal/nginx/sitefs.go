@@ -1,12 +1,12 @@
 package nginx
 
 import (
-	"os"
+	"context"
 	"path"
 	"sort"
 	"strings"
 
-	"github.com/pkg/sftp"
+	"davish/internal/conn"
 )
 
 // siteFS is where List reads sites from: the server over SFTP, or a copy
@@ -14,28 +14,26 @@ import (
 type siteFS interface {
 	// names lists the files and links directly in dir.
 	names(dir string) []string
-	isLink(p string) (bool, error)
-	readLink(p string) (string, error)
+	// linkTarget returns an empty target for an existing regular entry.
+	linkTarget(p string) (string, error)
 	// read returns a file's text, following links.
 	read(p string) (string, error)
 }
 
-// sftpFS reads the server itself.
-type sftpFS struct{ sc *sftp.Client }
-
-func (f sftpFS) names(dir string) []string { return dirNames(f.sc, dir) }
-
-func (f sftpFS) isLink(p string) (bool, error) {
-	fi, err := f.sc.Lstat(p)
-	if err != nil {
-		return false, err
-	}
-	return fi.Mode()&os.ModeSymlink != 0, nil
+// hostFS reads the selected host.
+type hostFS struct {
+	ctx context.Context
+	sc  conn.FileOps
 }
 
-func (f sftpFS) readLink(p string) (string, error) { return f.sc.ReadLink(p) }
+func (f hostFS) names(dir string) []string { return dirNames(f.ctx, f.sc, dir) }
 
-func (f sftpFS) read(p string) (string, error) { return readFile(f.sc, p) }
+func (f hostFS) linkTarget(p string) (string, error) {
+	info, err := f.sc.Stat(f.ctx, p)
+	return info.LinkTarget, err
+}
+
+func (f hostFS) read(p string) (string, error) { return readFile(f.ctx, f.sc, p) }
 
 // listSites returns the sites of sites-available, sites-enabled and
 // conf.d, sorted by name, read but without their certificates.
@@ -46,20 +44,16 @@ func listSites(fsys siteFS) []Site {
 	}
 	for _, name := range fsys.names(DirEnabled) {
 		p := path.Join(DirEnabled, name)
-		link, err := fsys.isLink(p)
+		target, err := fsys.linkTarget(p)
 		if err != nil {
 			continue
 		}
 		site := sites[name]
-		if link {
-			target, err := fsys.readLink(p)
-			if err == nil && site != nil && resolve(DirEnabled, target) == site.Path {
-				site.Enabled = true
-				continue
-			}
-			// A link to somewhere else: shown as its own site, read
-			// through the link.
+		if target != "" && site != nil && resolve(DirEnabled, target) == site.Path {
+			site.Enabled = true
+			continue
 		}
+		// A standalone entry or a link to somewhere else is its own site.
 		sites["enabled:"+name] = &Site{Name: name, Path: p, Kind: KindSite, Enabled: true}
 	}
 	for _, name := range fsys.names(DirConfD) {

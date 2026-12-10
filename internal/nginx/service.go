@@ -2,14 +2,14 @@ package nginx
 
 import (
 	"context"
-	"io"
+	"errors"
+	"os"
 	"path"
 	"strings"
 
-	"github.com/pkg/sftp"
-
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -27,11 +27,6 @@ const (
 type Runner interface {
 	Run(ctx context.Context, serverID, app string, cmd shellx.Command) (audit.Result, error)
 	RunLine(ctx context.Context, serverID, app, line string) (audit.Result, error)
-}
-
-// Conns hands out a server's shared SFTP client, to read the config.
-type Conns interface {
-	SFTP(serverID string) (*sftp.Client, error)
 }
 
 // Emitter pushes events to the frontend.
@@ -73,30 +68,33 @@ type Site struct {
 // Service manages nginx on each server.
 type Service struct {
 	run    Runner
-	conns  Conns
+	conns  conn.TransportSource
 	certs  *certWatch
 	root   Root
 	engine Engine
 }
 
 // New creates the service.
-func New(run Runner, conns Conns, emit Emitter) *Service {
+func New(run Runner, conns conn.TransportSource, emit Emitter) *Service {
 	return &Service{run: run, conns: conns, certs: newCertWatch(emit)}
 }
 
 // List returns the sites of sites-available, sites-enabled and conf.d,
 // sorted by name, with the certificates of enabled sites.
-func (s *Service) List(_ context.Context, serverID string) ([]Site, error) {
-	sc, err := s.conns.SFTP(serverID)
+func (s *Service) List(ctx context.Context, serverID string) ([]Site, error) {
+	sc, err := conn.FilesFor(s.conns, serverID)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := sc.Stat("/etc/nginx"); err != nil {
+	if _, err := sc.Stat(ctx, "/etc/nginx"); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
 		return nil, apperr.New(apperr.CmdMissing, "nginx is not installed on the server")
 	}
-	out := listSites(sftpFS{sc})
+	out := listSites(hostFS{ctx, sc})
 	read := func(p string) ([]byte, error) {
-		text, err := readFile(sc, p)
+		text, err := readFile(ctx, sc, p)
 		return []byte(text), err
 	}
 	for i := range out {
@@ -123,15 +121,15 @@ func isMissing(err error) bool {
 	return ok && ae.Code == apperr.CmdMissing
 }
 
-func dirNames(sc *sftp.Client, dir string) []string {
-	entries, err := sc.ReadDir(dir)
+func dirNames(ctx context.Context, sc conn.FileOps, dir string) []string {
+	entries, err := sc.List(ctx, dir)
 	if err != nil {
 		return nil
 	}
 	var names []string
 	for _, e := range entries {
-		if n := e.Name(); !strings.HasPrefix(n, ".") && !strings.HasSuffix(n, "~") && !strings.Contains(n, ".dpkg-") {
-			if !e.IsDir() {
+		if n := e.Name; !strings.HasPrefix(n, ".") && !strings.HasSuffix(n, "~") && !strings.Contains(n, ".dpkg-") {
+			if !e.Mode.IsDir() {
 				names = append(names, n)
 			}
 		}
@@ -147,12 +145,15 @@ func resolve(dir, target string) string {
 	return path.Join(dir, target)
 }
 
-func readFile(sc *sftp.Client, p string) (string, error) {
-	f, err := sc.Open(p)
+const maxConfig = 1 << 20
+
+func readFile(ctx context.Context, sc conn.FileOps, p string) (string, error) {
+	read, err := sc.Read(ctx, p, conn.ReadOptions{Range: &conn.ByteRange{Length: maxConfig + 1}})
 	if err != nil {
 		return "", err
 	}
-	defer f.Close() //nolint:errcheck // read only
-	data, err := io.ReadAll(io.LimitReader(f, 1<<20))
-	return string(data), err
+	if len(read.Data) > maxConfig {
+		return "", conn.ErrTruncated
+	}
+	return string(read.Data), nil
 }

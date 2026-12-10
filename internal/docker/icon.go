@@ -5,24 +5,17 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"io"
-	"os"
+	"errors"
 	"path"
 	"regexp"
 	"strings"
 
-	"github.com/pkg/sftp"
-
 	"davish/internal/apperr"
+	"davish/internal/conn"
 )
 
-// Conns opens a server's SFTP session.
-type Conns interface {
-	SFTP(serverID string) (*sftp.Client, error)
-}
-
-// UseConns lets StackIcon read compose project folders over SFTP.
-func (s *Service) UseConns(c Conns) { s.conns = c }
+// UseConns selects the same host transport for compose project files.
+func (s *Service) UseConns(c conn.TransportSource) { s.conns = c }
 
 // StackIcon is what a compose project's card shows in place of a letter
 // badge: the project's own icon, else the framework its code uses. Both
@@ -60,18 +53,23 @@ type files interface {
 // StackIcon looks in dir, a compose project's folder from its labels, for
 // an icon and for the manifests that name its framework. It only reads,
 // a handful of folders and small files; nothing runs on the server.
-func (s *Service) StackIcon(_ context.Context, serverID, dir string) (StackIcon, error) {
+func (s *Service) StackIcon(ctx context.Context, serverID, dir string) (StackIcon, error) {
 	if !path.IsAbs(dir) || path.Clean(dir) != dir || strings.ContainsRune(dir, 0) {
 		return StackIcon{}, apperr.New(apperr.InvalidInput, "not an absolute folder")
 	}
 	if s.conns == nil {
 		return StackIcon{}, nil
 	}
-	sc, err := s.conns.SFTP(serverID)
+	sc, err := conn.FilesFor(s.conns, serverID)
 	if err != nil {
 		return StackIcon{}, err
 	}
-	return findStackIcon(sftpFiles{sc}, dir), nil
+	adapter := stackFiles{ctx: ctx, files: sc}
+	icon := findStackIcon(&adapter, dir)
+	if err := ctx.Err(); err != nil {
+		return StackIcon{}, err
+	}
+	return icon, adapter.err
 }
 
 func findStackIcon(fs files, dir string) StackIcon {
@@ -285,32 +283,29 @@ func pyDeclares(b []byte, pkg string) bool {
 	return re.Match(b)
 }
 
-type sftpFiles struct{ sc *sftp.Client }
+type stackFiles struct {
+	ctx   context.Context
+	files conn.FileOps
+	err   error
+}
 
-func (f sftpFiles) ReadDir(p string) ([]string, error) {
-	infos, err := f.sc.ReadDir(p)
+func (f *stackFiles) ReadDir(p string) ([]string, error) {
+	infos, err := f.files.List(f.ctx, p)
 	if err != nil {
+		var app *apperr.Error
+		if errors.As(err, &app) && (app.Code == apperr.ConnNotConnected || app.Code == apperr.SFTPUnavailable) {
+			f.err = err
+		}
 		return nil, err
 	}
 	names := make([]string, 0, len(infos))
 	for _, fi := range infos {
-		names = append(names, fi.Name())
+		names = append(names, fi.Name)
 	}
 	return names, nil
 }
 
-func (f sftpFiles) ReadFile(p string, limit int64) ([]byte, error) {
-	fi, err := f.sc.Stat(p)
-	if err != nil {
-		return nil, err
-	}
-	if !fi.Mode().IsRegular() {
-		return nil, os.ErrInvalid
-	}
-	h, err := f.sc.Open(p)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = h.Close() }()
-	return io.ReadAll(io.LimitReader(h, limit))
+func (f *stackFiles) ReadFile(p string, limit int64) ([]byte, error) {
+	read, err := f.files.Read(f.ctx, p, conn.ReadOptions{Range: &conn.ByteRange{Length: limit}, RegularOnly: true})
+	return read.Data, err
 }

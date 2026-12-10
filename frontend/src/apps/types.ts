@@ -32,8 +32,14 @@ export type AppId =
   | 'snippets'
   | 'widgets'
 
+export interface EmbeddedHost {
+  host: string
+  systemdUnavailable: string
+}
+
 export interface AppProps {
   win: WindowState
+  embedded?: EmbeddedHost
 }
 
 export interface AppDef {

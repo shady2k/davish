@@ -83,7 +83,7 @@ func buildProbe() string {
 	}
 	slices.Sort(configs)
 	configs = slices.Compact(configs)
-	// The runner adds the sbin folders to PATH (audit.RemoteLine).
+	// The runner adds the sbin folders to PATH (conn.RemoteLine).
 	return `for x in ` + strings.Join(pairs, " ") + `; do b="${x%%:*}"; a="${x#*:}"; ` +
 		`p="$(command -v "$b" 2>/dev/null)" || continue; ` +
 		`v="$(timeout 5 "$b" "$a" </dev/null 2>&1 | head -n 1)"; printf 'bin\t%s\t%s\t%s\n' "$b" "$p" "$v"; done; ` +
@@ -129,8 +129,10 @@ func parseProbe(out []byte) []App {
 		if !ok {
 			continue
 		}
-		a := App{ID: p.id, Label: p.label, Kind: p.kind, Path: hit[0], Version: versionOf(p.id, hit[1]),
-			Configs: []string{}, Units: append([]string{}, p.units...), Versions: []string{}}
+		a := App{
+			ID: p.id, Label: p.label, Kind: p.kind, Path: hit[0], Version: versionOf(p.id, hit[1]),
+			Configs: []string{}, Units: append([]string{}, p.units...), Versions: []string{},
+		}
 		for _, c := range p.configs {
 			if exists[c] {
 				a.Configs = append(a.Configs, c)

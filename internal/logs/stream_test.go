@@ -13,6 +13,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/events"
 	"davish/internal/fakessh"
 )
@@ -87,7 +88,7 @@ func TestStreamOnAServerWithoutTheProgram(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	line := "journalctl -f -n 200 -o short-iso --no-pager"
-	if want := audit.RemoteLine(line); sent != want {
+	if want := conn.RemoteLine(line); sent != want {
 		t.Errorf("sent %q, want %q", sent, want)
 	}
 	log := logBuf.String()

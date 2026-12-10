@@ -14,6 +14,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/events"
 	"davish/internal/shellx"
 	"davish/internal/sudo"
@@ -59,11 +60,12 @@ const maxBatch = 2000
 
 // Service owns every log stream.
 type Service struct {
-	clients ClientSource
-	audit   *audit.Log
-	emit    Emitter
-	log     *slog.Logger
-	root    Root
+	transport conn.TransportSource
+	clients   ClientSource
+	audit     *audit.Log
+	emit      Emitter
+	log       *slog.Logger
+	root      Root
 
 	// mu guards streams.
 	mu      sync.Mutex
@@ -154,7 +156,7 @@ func (s *Service) start(ctx context.Context, serverID string, src Source, asRoot
 	}
 	// Under sh with the PATH every other command gets: docker can live
 	// where sshd's PATH does not reach (#344).
-	if err := sess.Start(audit.RemoteLine(line)); err != nil {
+	if err := sess.Start(conn.RemoteLine(line)); err != nil {
 		sess.Close() //nolint:errcheck,gosec // failed to start
 		return Started{}, apperr.Wrap(apperr.ConnNotConnected, "cannot start the command", err)
 	}
@@ -253,11 +255,11 @@ func (s *Service) pump(id, kind string, st *stream, stdout, stderr io.Reader, su
 	readers.Add(2)
 	go func() {
 		defer readers.Done()
-		_ = readLines(stdout, add)
+		_ = ReadLines(stdout, add)
 	}()
 	go func() {
 		defer readers.Done()
-		_ = readLines(stderr, func(line string) {
+		_ = ReadLines(stderr, func(line string) {
 			if asRoot && sudo.RefusedPassword(line) {
 				s.mu.Lock()
 				st.refused = true

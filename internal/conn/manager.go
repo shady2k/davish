@@ -15,6 +15,7 @@ import (
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 
 	"davish/internal/apperr"
 	"davish/internal/events"
@@ -119,10 +120,13 @@ type Manager struct {
 	stop context.CancelFunc
 	wg   sync.WaitGroup
 
-	// mu guards conns and pending.
+	// mu guards conns, pending and changed.
 	mu      sync.Mutex
 	conns   map[string]*link
 	pending map[string]pendingKey
+	// changed holds the key a server showed when it no longer matched the
+	// pinned one, until the person replaces it or gives up.
+	changed map[string]pendingKey
 }
 
 // link is one server's connection and the goroutine supervising it.
@@ -160,6 +164,7 @@ func NewManager(servers ServerSource, secrets SecretSource, hostKeys *HostKeys, 
 		stop:     stop,
 		conns:    map[string]*link{},
 		pending:  map[string]pendingKey{},
+		changed:  map[string]pendingKey{},
 	}
 	if m.opts.DetectPlatform == nil {
 		m.opts.DetectPlatform = m.detectPlatform
@@ -242,6 +247,20 @@ func (m *Manager) Disconnect(id string) {
 	m.publish(id, StateDisconnected, nil)
 }
 
+// DisconnectAll disconnects every server and stops reconnecting them; the
+// Manager stays usable, unlike after Close.
+func (m *Manager) DisconnectAll() {
+	m.mu.Lock()
+	ids := make([]string, 0, len(m.conns))
+	for id := range m.conns {
+		ids = append(ids, id)
+	}
+	m.mu.Unlock()
+	for _, id := range ids {
+		m.Disconnect(id)
+	}
+}
+
 // Client returns the live client, or CONN_NOT_CONNECTED.
 func (m *Manager) Client(id string) (*ssh.Client, error) {
 	m.mu.Lock()
@@ -252,9 +271,14 @@ func (m *Manager) Client(id string) (*ssh.Client, error) {
 	return nil, apperr.New(apperr.ConnNotConnected, "server is not connected")
 }
 
-// SFTP returns the server's shared SFTP client, opening it on first use.
+// StreamSFTP supplies the shared SFTP client to media and transfer streams.
+func (m *Manager) StreamSFTP(id string) (*sftp.Client, error) {
+	return m.sftpClient(id)
+}
+
+// sftpClient returns the server's shared SFTP client, opening it on first use.
 // A reconnect replaces the SSH client, and the next call opens a new one.
-func (m *Manager) SFTP(id string) (*sftp.Client, error) {
+func (m *Manager) sftpClient(id string) (*sftp.Client, error) {
 	m.mu.Lock()
 	l, ok := m.conns[id]
 	if !ok || l.client == nil || l.state != StateConnected {
@@ -544,6 +568,54 @@ func (m *Manager) TrustHostKey(id, fingerprint string) error {
 		return err
 	}
 	m.log.Info("host key accepted", "server", id)
+	return nil
+}
+
+// HostKeyChange is what the server showed when its key no longer matched,
+// and the keys Davish has pinned for it: the person compares them before
+// anything is replaced.
+type HostKeyChange struct {
+	ServerID    string      `json:"serverID"`
+	Host        string      `json:"host"`
+	KeyType     string      `json:"keyType"`
+	Fingerprint string      `json:"fingerprint"`
+	Old         []PinnedKey `json:"old"`
+}
+
+// HostKeyChange returns the refused key of server id with the pinned ones it
+// would replace. It only reads.
+func (m *Manager) HostKeyChange(id string) (HostKeyChange, error) {
+	m.mu.Lock()
+	p, ok := m.changed[id]
+	m.mu.Unlock()
+	if !ok {
+		return HostKeyChange{}, apperr.New(apperr.ConnHostKeyUnknown, "no changed host key to show; connect again")
+	}
+	old, err := m.hostKeys.Pinned(p.addr)
+	if err != nil {
+		return HostKeyChange{}, err
+	}
+	return HostKeyChange{
+		ServerID: id, Host: p.addr, KeyType: p.key.Type(), Fingerprint: Fingerprint(p.key), Old: old,
+	}, nil
+}
+
+// ReplaceHostKey removes the pinned keys the person was shown (old) and pins
+// the refused key, only if both still match what HostKeyChange returned.
+func (m *Manager) ReplaceHostKey(id, fingerprint string, old []string) error {
+	m.mu.Lock()
+	p, ok := m.changed[id]
+	m.mu.Unlock()
+	if !ok || Fingerprint(p.key) != fingerprint {
+		return apperr.New(apperr.ConnHostKeyUnknown, "no matching changed host key")
+	}
+	if err := m.hostKeys.Replace(p.addr, old, p.key); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	delete(m.changed, id)
+	m.mu.Unlock()
+	m.log.Warn("host key replaced by the user", "server", id, "fingerprint", fingerprint)
 	return nil
 }
 
@@ -880,7 +952,28 @@ func (m *Manager) dialVia(ctx context.Context, target, id string, depth int) (*s
 func (m *Manager) handshakeError(id, addr string, res *hostKeyResult, err error) error {
 	switch {
 	case res.changed:
-		m.log.Warn("host key changed, refusing", "server", id)
+		// The dialog has no place for a file name; the log says which
+		// OpenSSH entry refused the key and how to drop a stale one.
+		entry := fmt.Sprintf("%s:%d", res.fromFile, res.fromLine)
+		switch {
+		case res.revoked:
+			m.log.Warn("host key is revoked in OpenSSH's known_hosts, refusing", "server", id, "entry", entry)
+		case res.fromFile != "":
+			m.log.Warn("host key differs from OpenSSH's known_hosts, refusing; if the server was reinstalled, remove the entry",
+				"server", id, "entry", entry,
+				"remove", fmt.Sprintf(`ssh-keygen -R "%s" -f "%s"`, knownhosts.Normalize(lowerHost(addr)), res.fromFile))
+		default:
+			m.log.Warn("host key changed, refusing", "server", id)
+		}
+		// Only a key Davish's own file refused can be replaced from the
+		// dialog: Replace writes that file, never OpenSSH's, so a refusal by
+		// OpenSSH's file gets its own code and the dialog offers no replace.
+		if res.presented == nil {
+			return apperr.New(apperr.ConnHostKeyOpenSSH, "OpenSSH's known_hosts refuses the host key")
+		}
+		m.mu.Lock()
+		m.changed[id] = pendingKey{addr: addr, key: res.presented}
+		m.mu.Unlock()
 		return apperr.New(apperr.ConnHostKeyChanged, "host key changed")
 	case res.unknown != nil:
 		m.mu.Lock()

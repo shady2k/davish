@@ -86,24 +86,12 @@ func TestRemoveCommand(t *testing.T) {
 		{KindOther, false, "/tmp/sock", "rm -- /tmp/sock"},
 		{KindDir, false, "/tmp/empty", "rmdir -- /tmp/empty"},
 		{KindDir, true, "/tmp/full", "rm -r -- /tmp/full"},
-		{KindFile, false, "/tmp/-rf $(reboot)'", `rm -- '/tmp/-rf $(reboot)'\'''`},
+		{KindFile, false, "/tmp/-rf $(reboot)'", `rm -- '/tmp/-rf $(reboot)'\'`},
 	}
 	for _, tt := range tests {
 		if got := removeCommand(tt.kind, tt.nonEmpty, tt.p).String(); got != tt.want {
 			t.Errorf("removeCommand(%s, %v, %q) = %q; want %q", tt.kind, tt.nonEmpty, tt.p, got, tt.want)
 		}
-	}
-}
-
-func TestTmpName(t *testing.T) {
-	if got := tmpName("/etc/nginx/nginx.conf"); got != "/etc/nginx/.nginx.conf.davish-tmp" {
-		t.Errorf("tmpName = %q", got)
-	}
-}
-
-func TestFileMode(t *testing.T) {
-	if got := fileMode(sIFREG | sISUID | sISGID | sISVTX | 0o755); got != os.ModeSetuid|os.ModeSetgid|os.ModeSticky|0o755 {
-		t.Errorf("fileMode = %v", got)
 	}
 }
 

@@ -8,9 +8,12 @@ import {
   type Unsubscribe,
 } from '../api/events'
 import { monitorUnwatch, monitorWatch } from '../api/monitor'
+import { panelStream } from '../api/panel'
 import { hasRuntime } from '../api/runtime'
 
 export type Metrics = Omit<SysmonTick, 'serverID'>
+
+const inPanel = import.meta.env.MODE === 'panel'
 
 /** The computer Davish runs on, watched like a server (internal/sysmon.LocalID). */
 export const LOCAL_ID = 'local'
@@ -46,6 +49,7 @@ class MetricsStore {
   #refs = new Map<string, number>()
   #off: Unsubscribe | undefined
   #offStatus: Unsubscribe | undefined
+  #panelReaders?: Map<string, AbortController>
   #mocks = new Map<string, ReturnType<typeof setInterval>>()
 
   latest(serverID: string): Sample | undefined {
@@ -108,6 +112,29 @@ class MetricsStore {
   }
 
   #start(serverID: string) {
+    if (inPanel) {
+      const reader = new AbortController()
+      this.#panelReaders ??= new Map()
+      this.#panelReaders.set(serverID, reader)
+      type Packet =
+        | { event: 'sysmon:tick'; value: SysmonTick }
+        | { event: 'sysmon:status'; value: SysmonStatus }
+      void panelStream<Packet>('MonitorWatch', [], reader.signal, (packet) => {
+        if (packet.event === 'sysmon:tick') this.push(serverID, packet.value)
+        else this.#setStatus(serverID, { ...packet.value, serverID })
+      }).catch(async (err: unknown) => {
+        const { toUserError } = await import('../api/errors')
+        if (reader.signal.aborted) return
+        const failure = toUserError(err)
+        this.#setStatus(serverID, {
+          serverID,
+          state: 'error',
+          os: 'unknown',
+          message: failure.detail,
+        })
+      })
+      return
+    }
     if (!hasRuntime) {
       void this.#startMock(serverID)
       return
@@ -125,6 +152,11 @@ class MetricsStore {
     delete rest[serverID]
     this.byServer = rest
     this.#setStatus(serverID, undefined)
+    if (inPanel) {
+      this.#panelReaders?.get(serverID)?.abort()
+      this.#panelReaders?.delete(serverID)
+      return
+    }
     if (!hasRuntime) {
       clearInterval(this.#mocks.get(serverID))
       this.#mocks.delete(serverID)

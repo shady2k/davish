@@ -9,10 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pkg/sftp"
-
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/docker"
 	"davish/internal/shellx"
 )
@@ -315,7 +314,7 @@ func (s *Service) ContainerList(ctx context.Context, serverID, name string) (Con
 	}
 	cfg := ContainerConfig{Container: name, Image: c.Image, Managed: managed, Sites: containerSites(etc, data, c)}
 	cfg.Test, cfg.Reload, _ = containerCommands(bin, name)
-	read := s.containerReader(serverID, c.Mounts, etc, data)
+	read := s.containerReader(ctx, serverID, c.Mounts, etc, data)
 	for i := range cfg.Sites {
 		if cfg.Sites[i].Enabled {
 			cfg.Sites[i].Certs = s.certs.check(read, serverID, cfg.Sites[i].Servers)
@@ -326,8 +325,8 @@ func (s *Service) ContainerList(ctx context.Context, serverID, name string) (Con
 
 // containerReader reads a container's file from the copies, or from the
 // server when a mount puts it there, such as /etc/letsencrypt.
-func (s *Service) containerReader(serverID string, mounts []mount, trees ...*tree) readBytes {
-	var sc *sftp.Client
+func (s *Service) containerReader(ctx context.Context, serverID string, mounts []mount, trees ...*tree) readBytes {
+	var sc conn.FileOps
 	var scErr error
 	opened := false
 	return func(p string) ([]byte, error) {
@@ -344,13 +343,13 @@ func (s *Service) containerReader(serverID string, mounts []mount, trees ...*tre
 			return nil, errNotInTree
 		}
 		if !opened {
-			sc, scErr = s.conns.SFTP(serverID)
+			sc, scErr = conn.FilesFor(s.conns, serverID)
 			opened = true
 		}
 		if scErr != nil {
 			return nil, scErr
 		}
-		text, err := readFile(sc, host)
+		text, err := readFile(ctx, sc, host)
 		return []byte(text), err
 	}
 }

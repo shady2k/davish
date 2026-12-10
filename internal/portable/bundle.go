@@ -76,7 +76,7 @@ type Bundle struct {
 // hardware (GPU) stays on its machine, and a file must not be able to switch
 // those off.
 var settingKeys = []string{
-	"theme", "wallpaperDim", "wallpaperAccent", "outlineFill", "monoFont",
+	"theme", "wallpaperDim", "wallpaperAccent", "outlineFill", "monoFont", "systemMonoFont",
 	"windowDrag", "filesShowHidden",
 	"dockTransparent", "dockSize", "dockPosition", "dockAutohide",
 	"terminalScheme", "terminalFont", "terminalFontSize", "terminalScrollback",
@@ -88,8 +88,30 @@ var settingKeys = []string{
 // Travels reports whether a setting key is carried in a file.
 func Travels(key string) bool { return slices.Contains(settingKeys, key) }
 
-// record turns a saved server into its travelling form.
-func record(s store.Server) Record {
+// SettingsKey is the entry of settings.json that holds the appearance and
+// habit preferences as one object, written by the frontend's settings store.
+// The keys settingKeys lists are fields of that object.
+const SettingsKey = "settings"
+
+// TravellingSettings picks, from settings.json as Settings.All returns it, the
+// fields of the SettingsKey object that travel, each as compact JSON text. A
+// missing or damaged object gives none.
+func TravellingSettings(all map[string]string) map[string]json.RawMessage {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal([]byte(all[SettingsKey]), &obj) != nil {
+		return nil
+	}
+	out := map[string]json.RawMessage{}
+	for _, k := range settingKeys {
+		if v, ok := obj[k]; ok && len(v) <= maxSettingLength && json.Valid(v) {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// RecordOf turns a saved server into its travelling form.
+func RecordOf(s store.Server) Record {
 	return Record{
 		ID: s.ID, Name: s.Name, Host: s.Host, Port: s.Port, User: s.User,
 		Auth: s.Auth, KeyPath: s.KeyPath, Color: s.Color, Tag: s.Tag,
@@ -99,7 +121,8 @@ func record(s store.Server) Record {
 }
 
 // Build collects what the user has into a bundle. settings holds JSON text by
-// key, as Settings.All returns it.
+// key, as Settings.All returns it; the ones that travel are fields of its
+// SettingsKey object.
 func Build(servers []store.Server, settings map[string]string, now time.Time) Bundle {
 	b := Bundle{
 		Format:     Format,
@@ -108,15 +131,10 @@ func Build(servers []store.Server, settings map[string]string, now time.Time) Bu
 		Servers:    make([]Record, 0, len(servers)),
 	}
 	for _, s := range servers {
-		b.Servers = append(b.Servers, record(s))
+		b.Servers = append(b.Servers, RecordOf(s))
 	}
-	for _, k := range settingKeys {
-		if v, ok := settings[k]; ok && json.Valid([]byte(v)) && len(v) <= maxSettingLength {
-			if b.Settings == nil {
-				b.Settings = map[string]json.RawMessage{}
-			}
-			b.Settings[k] = json.RawMessage(v)
-		}
+	if picked := TravellingSettings(settings); len(picked) > 0 {
+		b.Settings = picked
 	}
 	return b
 }

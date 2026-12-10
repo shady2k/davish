@@ -3,10 +3,12 @@ package cron
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 	"davish/internal/sudo"
 )
@@ -104,7 +106,7 @@ func (s *Service) rootCrontab(ctx context.Context, serverID string) (text string
 
 // readAsRoot reads a system crontab the user may not read. A symlink is
 // not followed, so a link in /etc/cron.d cannot show another root file,
-// and at most 1 MiB is read, as over SFTP.
+// and an oversized crontab is reported as unreadable, as over SFTP.
 func (s *Service) readAsRoot(ctx context.Context, serverID, path string) (string, rootAccess, error) {
 	res, access, err := s.asRoot(ctx, serverID, readRootLine(path), nil)
 	if err != nil || access != rootOpen {
@@ -112,6 +114,9 @@ func (s *Service) readAsRoot(ctx context.Context, serverID, path string) (string
 	}
 	if res.Exit != 0 {
 		return "", noRoot, nil
+	}
+	if len(res.Stdout) > maxCrontabBytes {
+		return "", rootOpen, conn.ErrTruncated
 	}
 	return string(res.Stdout), rootOpen, nil
 }
@@ -127,7 +132,7 @@ func rootError(a rootAccess) error {
 
 func readRootLine(path string) string {
 	return shellx.Cmd("test", "-f", path).String() + " && " + shellx.Cmd("test", "!", "-L", path).String() +
-		" && " + shellx.Cmd("head", "-c", "1048576", "--", path).String()
+		" && " + shellx.Cmd("head", "-c", strconv.Itoa(maxCrontabBytes+1), "--", path).String()
 }
 
 // errUnread marks a system crontab root could not read either.

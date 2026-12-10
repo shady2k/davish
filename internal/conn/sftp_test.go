@@ -146,7 +146,7 @@ func TestManagerLogsWhySFTPIsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := m.SFTP("s")
+	_, err := m.StreamSFTP("s")
 	if got := code(err); got != apperr.SFTPUnavailable {
 		t.Fatalf("code = %q (%v), want %q", got, err, apperr.SFTPUnavailable)
 	}
