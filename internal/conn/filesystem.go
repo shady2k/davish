@@ -18,7 +18,7 @@ type Filesystem interface {
 	RealPath(string) (string, error)
 	Getwd() (string, error)
 	Open(string) (FileReader, error)
-	OpenFile(string, int) (io.WriteCloser, error)
+	OpenFile(string, int) (FileWriter, error)
 	Mkdir(string) error
 	Rename(string, string) error
 	Remove(string) error
@@ -32,6 +32,13 @@ type Filesystem interface {
 type FileReader interface {
 	io.ReadCloser
 	Stat() (os.FileInfo, error)
+}
+
+// FileWriter is an open file whose metadata can be set before it is closed.
+type FileWriter interface {
+	io.WriteCloser
+	Stat() (os.FileInfo, error)
+	Chmod(fs.FileMode) error
 }
 
 // OpenFilesystem obtains the optional editor capability from the selected

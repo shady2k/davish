@@ -201,6 +201,10 @@ const es = {
     badAddress: 'Solo se puede abrir localhost:<puerto> del servidor, por http.',
     offline: 'Servidor no conectado',
     offlineHint: 'El navegador usa la conexión SSH del servidor.',
+    outside: 'Abierto en tu navegador',
+    outsideHint:
+      'En Linux, las páginas se abren en tu navegador predeterminado, a través del mismo proxy de este equipo.',
+    openAgain: 'Abrir de nuevo',
   },
   security: {
     offline: 'Servidor no conectado',
@@ -2062,6 +2066,7 @@ const es = {
     confirmDeleteButton: 'Eliminar',
   },
   connError: {
+    viewNewKey: 'Ver la clave nueva…',
     title: (name: string) => `No se pudo conectar a “${name}”`,
     hint: 'El recuadro de abajo explica qué falló. Cópialo y envíalo con tu informe de error: no contiene contraseñas, claves, host ni nombre de usuario.',
     copy: 'Copiar error',
@@ -2082,14 +2087,27 @@ const es = {
     fingerprint: 'Huella',
     accept: 'Confiar y conectar',
     reject: 'Cancelar',
+    changed: {
+      title: (name: string) => `La clave de host de ${name} cambió`,
+      warn: 'La clave que acaba de presentar el servidor no coincide con la que guardó Davish. Puede que el servidor se haya reinstalado o cambiado su clave, pero también podría haber alguien en medio leyendo la conexión. Reemplázala solo si sabes por qué cambió y comparaste la huella nueva con la del propio servidor.',
+      check: 'En el servidor, esto muestra la huella real para comparar:',
+      host: 'Servidor',
+      remove: 'Se quitará del known_hosts de Davish',
+      add: 'Clave nueva que presentó el servidor',
+      type: (host: string) => `Escribe ${host} para confirmar`,
+      replace: 'Reemplazar clave y conectar',
+      loading: 'Leyendo las claves…',
+      none: 'Davish no guarda ninguna otra clave para este servidor.',
+    },
   },
   proxyConfirm: {
     title: (name: string) => `¿Ejecutar este comando para llegar a ${name}?`,
-    body: 'A este servidor se llega mediante un comando que se ejecuta en este equipo, como hace ssh con un ProxyCommand. No se escribió aquí (por ejemplo, vino de una importación), así que Davish pregunta una vez. Esta es la línea que ejecutará:',
+    body: 'A este servidor se llega mediante un comando que se ejecuta en este equipo, como hace ssh con un ProxyCommand. Davish pregunta una vez antes de ejecutarlo por primera vez, lo hayas escrito tú o venga de una importación. Esta es la línea que ejecutará:',
     action: 'Ejecutar y recordar',
     note: 'Davish vuelve a preguntar si el comando cambia.',
   },
   notifications: {
+    clearAll: 'Borrar todo',
     showDisk: 'Mostrar disco',
     title: 'Notificaciones',
     empty: 'No hay notificaciones',
@@ -2281,6 +2299,7 @@ const es = {
     copy: 'Copiar',
     paste: 'Pegar',
     selectAll: 'Seleccionar todo',
+    inputRefused: 'Comando no escrito: tiene un carácter de control',
     mockBanner:
       '\x1b[33mSesión simulada:\x1b[0m sin conexión SSH real. Escribe \x1b[1mhelp\x1b[0m para ver los comandos.',
   },
@@ -2521,6 +2540,85 @@ const es = {
     openFolder: 'Abrir carpeta',
     route: (from: string, to: string) => `${from} → ${to}`,
   },
+  sync: {
+    title: 'Cuenta de davish.app',
+    beta: 'Beta',
+    intro:
+      'Vincula este equipo a tu cuenta de davish.app. La sincronización de servidores, ajustes y comandos guardados, cifrada de extremo a extremo, llegará en próximos pasos de la beta. Sin cuenta, Davish funciona igual que antes y nada sale de este equipo.',
+    signIn: 'Iniciar sesión',
+    create: 'Crear cuenta',
+    waiting: 'Confirma este código en davish.app',
+    codeHint: 'Confírmalo solo si el navegador muestra este mismo código.',
+    openAgain: 'Abrir la página de nuevo',
+    signedInAs: (email: string) => `Sesión iniciada como ${email}`,
+    devices: (n: number) =>
+      n === 1 ? '1 dispositivo con sesión iniciada' : `${n} dispositivos con sesión iniciada`,
+    signOut: 'Cerrar sesión',
+    signOutHint:
+      'Al cerrar sesión se conservan todos los servidores, ajustes y comandos guardados de este equipo.',
+    noKeychain:
+      'Este equipo no tiene llavero, así que la sesión no se puede guardar: vuelve a iniciar sesión la próxima vez que abras Davish.',
+    keys: {
+      title: 'Sincronización cifrada',
+      noneIntro:
+        'Activa la sincronización para poner una frase de contraseña a la cuenta. Los datos se cifran en este equipo antes de salir; el servidor no puede leerlos.',
+      turnOn: 'Activar sincronización…',
+      passphrase: 'Frase de contraseña',
+      passphraseHint:
+        'Al menos 10 caracteres, distinta de tu contraseña de davish.app. Davish nunca la envía a ningún sitio.',
+      repeat: 'Repite la frase',
+      mismatch: 'Las dos frases no coinciden.',
+      create: 'Crear claves',
+      working: 'Trabajando…',
+      kitTitle: 'Kit de emergencia',
+      kitIntro:
+        'Se muestra una sola vez. Guárdalo en un lugar seguro fuera de este equipo: en papel o en un gestor de contraseñas.',
+      secretKey: 'Secret Key',
+      secretKeyHint: 'Necesaria junto con la frase para añadir un equipo nuevo.',
+      recoveryKey: 'Clave de recuperación',
+      recoveryKeyHint: 'Abre la cuenta si olvidas la frase.',
+      warning:
+        'Davish no puede recuperar tus datos si pierdes la frase y la clave de recuperación.',
+      copy: 'Copiar',
+      copied: 'Copiado',
+      save: 'Guardar en archivo…',
+      saveTitle: 'Guardar kit de emergencia',
+      saved: (path: string) => `Guardado: ${path}`,
+      confirm: 'He guardado el kit de emergencia en un lugar seguro',
+      done: 'Listo',
+      lockedIntro:
+        'La sincronización está activa en esta cuenta. Desbloquéala en este equipo con tu frase y la Secret Key del kit de emergencia.',
+      unlock: 'Desbloquear',
+      useRecovery: 'Usar la clave de recuperación',
+      usePassphrase: 'Usar la frase y la Secret Key',
+      unlocked: 'La sincronización está desbloqueada en este equipo.',
+      unlockedHint: 'Todavía no se sincroniza nada: llegará en próximos pasos de la beta.',
+      fileHead: 'Kit de emergencia de Davish',
+      fileMade: (date: string, email: string) => `Creado el ${date} para ${email}`,
+      fileKeep:
+        'Guarda este archivo en un lugar seguro, fuera de tu equipo. Quien tenga esta Secret Key y tu frase, o la clave de recuperación, puede abrir tus datos sincronizados.',
+      errors: {
+        passphrase_short: 'La frase necesita al menos 10 caracteres.',
+        passphrase_common: 'Esta frase es demasiado común. Elige una propia.',
+        keys_exist:
+          'La sincronización se activó desde otro equipo. Desbloquéala con el kit de emergencia.',
+        wrong_unlock: 'La frase, la Secret Key o la clave de recuperación no es correcta.',
+        key_typo: 'La clave no se escribió bien. Revisa cada carácter.',
+        key_changed:
+          'La clave de la cuenta es distinta de la que este equipo vio antes, así que Davish detuvo la sincronización. Compruébalo desde otro de tus equipos.',
+        new_epoch:
+          'La cuenta cambió de clave y esta versión de Davish aún no puede seguirla. Actualiza Davish.',
+      },
+    },
+    errors: {
+      denied: 'El inicio de sesión se rechazó en davish.app.',
+      expired: 'El código caducó. Vuelve a iniciar sesión.',
+      signed_out: 'Este equipo se desconectó de davish.app. Vuelve a iniciar sesión.',
+      network: 'No se pudo conectar con davish.app. Revisa la conexión y vuelve a intentarlo.',
+      bad_server: 'davish.app respondió algo inesperado, así que Davish se detuvo.',
+      rate_limited: 'Demasiados intentos. Espera un momento y vuelve a intentarlo.',
+    },
+  },
   settings: {
     general: 'General',
     keyboard: 'Teclado',
@@ -2698,8 +2796,12 @@ const es = {
     editorIndents: { '2': '2 espacios', '4': '4 espacios', tab: 'Tab' },
     termFont: 'Fuente',
     termFontHint:
-      'Una fuente instalada en este equipo, solo para Terminal. Déjalo vacío para usar la fuente monoespaciada de abajo.',
+      'Una fuente instalada en este equipo, solo para Terminal. Déjalo vacío para usar la fuente monoespaciada de Apariencia.',
     termFontPlaceholder: 'Predeterminada',
+    systemFont: 'Fuente instalada',
+    systemFontHint:
+      'Una fuente instalada en este equipo para texto monoespaciado en Terminal, Editor y Registros. Déjalo vacío para usar la fuente predeterminada del sistema.',
+    systemFontPlaceholder: 'Predeterminada del sistema',
     termCursor: 'Cursor',
     termCursors: { bar: 'Barra', block: 'Bloque', underline: 'Subrayado' },
     termBlink: 'Cursor parpadeante',
@@ -2767,6 +2869,9 @@ const es = {
       'Consulta GitHub Releases al abrir la app y cada 6 horas. Es la única conexión a Internet aparte de SSH; no se envía nada sobre ti.',
     version: (v: string) => `Davish ${v}`,
     checkNow: 'Comprobar ahora',
+    gitAvatars: 'Fotos de los autores en Git',
+    gitAvatarsHint:
+      'Carga las fotos de los autores de commits y de tu cuenta de GitHub desde GitHub y Gravatar, que ven el usuario de GitHub o un hash del correo. Desactivado, Git muestra iniciales y Davish no se conecta a ellos.',
     lockAfters: { 0: 'Nunca', 5: '5 min', 15: '15 min', 30: '30 min', 60: '1 hora' },
     sudoPrompt: 'Escribir contraseñas de sudo en Davish',
     sudoPromptHint:
@@ -4026,6 +4131,8 @@ const es = {
     INTERNAL: 'Algo ha ido mal.',
     CONN_HOSTKEY_CHANGED:
       'La clave de host del servidor ha cambiado. Se ha rechazado la conexión para protegerte.',
+    CONN_HOSTKEY_OPENSSH:
+      'Tu known_hosts de OpenSSH rechaza la clave de este servidor: guarda otra clave para el host o marca esta como @revoked. El registro indica la línea. Si el servidor se reinstaló, elimina la entrada antigua con ssh-keygen -R y vuelve a conectar.',
     CONN_AUTH_FAILED: 'Error de autenticación. Comprueba el usuario, la clave o la contraseña.',
     CONN_HOSTKEY_UNKNOWN:
       'Nunca te has conectado a este servidor. Comprueba y acepta su clave de host.',
@@ -4053,8 +4160,12 @@ const es = {
     FS_TOO_LARGE: 'El archivo es demasiado grande para abrirlo directamente. Descárgalo.',
     FS_STALE: 'El archivo o la carpeta ha cambiado desde que confirmaste. Inténtalo de nuevo.',
     FS_CHANGED: 'El archivo ha cambiado en el servidor desde que lo abriste.',
+    FS_REPLACED:
+      'Alguien reemplazó el archivo mientras Davish lo colocaba, así que puede que no contenga lo que enviaste. Comprueba quién más puede modificar esta carpeta.',
     FS_PROTECTED:
       'Davish no hace esto como root: la ruta es una parte vital del sistema, o pasa por un enlace o carpeta que otro usuario posee o puede escribir, y podría enviar a root a otro sitio. Si estás seguro, usa sudoedit o sudo en la Terminal.',
+    FS_SHARED_FOLDER:
+      'Otros usuarios pueden renombrar cosas en esta carpeta o en el camino hacia ella, así que Davish no crea una carpeta allí: podrían desviar lo que escribe a otro lugar. Sube o copia los archivos uno por uno, o a una carpeta que solo tú puedas modificar.',
     CMD_NEEDS_ROOT: 'Este comando necesita root.',
     CMD_MISSING: 'Al servidor le falta un programa que esta acción necesita (por ejemplo zip).',
     CMD_TOO_OLD:
@@ -4089,6 +4200,8 @@ const es = {
     UPDATE_UNAVAILABLE: 'No se pudo buscar actualizaciones (GitHub no respondió).',
     UPDATE_UNSIGNED:
       'Esta versión no está firmada para la actualización automática. Descárgala desde la página de la versión.',
+    UPDATE_VERSION_MISMATCH:
+      'El archivo de esta versión corresponde a otra versión, así que Davish no lo instaló.',
     UPDATE_BAD_SIGNATURE:
       'La descarga no coincide con su firma, así que no se ha instalado. Descárgala desde la página de la versión.',
     UPDATE_NO_WRITE:

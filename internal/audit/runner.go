@@ -3,6 +3,7 @@ package audit
 import (
 	"context"
 	"log/slog"
+	"regexp"
 	"time"
 
 	"davish/internal/conn"
@@ -64,7 +65,7 @@ func (r *Runner) exec(ctx context.Context, serverID, app, line string, req conn.
 		exit = -1
 	}
 	if r.slog != nil {
-		attrs := []any{"server", serverID, "app", app, "exit", exit, "ms", time.Since(start).Milliseconds(), "cmd", clip(line)}
+		attrs := []any{"server", serverID, "app", app, "exit", exit, "ms", time.Since(start).Milliseconds(), "cmd", clip(redactURL(line))}
 		if err != nil {
 			attrs = append(attrs, "err", err.Error())
 			r.slog.Warn("command failed", attrs...)
@@ -85,6 +86,15 @@ func (r *Runner) exec(ctx context.Context, serverID, app, line string, req conn.
 		})
 	}
 	return res, err
+}
+
+// userinfo matches the user:token part of a URL in a command line.
+var userinfo = regexp.MustCompile(`(://)[^/@\s'"]+@`)
+
+// redactURL hides the user:token part of any URL in s, so a clone URL
+// with a token does not reach the log.
+func redactURL(s string) string {
+	return userinfo.ReplaceAllString(s, "${1}***@")
 }
 
 func clip(s string) string {

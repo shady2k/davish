@@ -1,6 +1,6 @@
 # Davish sync specification
 
-**Status: draft 3, for review.** Draft 3 settles the questions the client needs before code (record ids, record contents, deletions that arrive by sync) and hardens the keys against a leaked database and a stolen account: a Secret Key mixed into the passphrase (5.1), pinned keys with a proof for every re-key (5.7) and optional two-step verification (4.8). Nothing in this document is implemented except what section 3 marks as shipped. The client (`2hjaito/davish`) and the server (`daeviz/davish-api`) both follow this file; a change to the wire format or the cryptography changes it first.
+**Status: draft 3.3, for review.** Draft 3 settles the questions the client needs before code (record ids, record contents, deletions that arrive by sync) and hardens the keys against a leaked database and a stolen account: a Secret Key mixed into the passphrase (5.1), pinned keys with a proof for every re-key (5.7) and optional two-step verification (4.8). Nothing in this document is implemented except what section 3 marks as shipped. The client (`2hjaito/davish`) and the server (`daeviz/davish-api`) both follow this file; a change to the wire format or the cryptography changes it first.
 
 ## 1. Goals and non-goals
 
@@ -101,6 +101,16 @@ The only choices are **Merge** and **Not now** (keep this computer unlinked; not
 
 Until step 5 the only change on this computer is the backup. After a crash, the next start offers to continue or to cancel.
 
+How the client keeps that promise (draft 3.3, `internal/sync/link`):
+
+- **Every run works the plan out again.** A first run and a run after a crash both pull the whole account, read the local files as they are now and do what is still missing; a step that already happened is found done (an account record already written here is "identical"). Only what cannot be worked out again is stored in `link_state`: the pairs chosen to join, the fingerprint of the preview the person confirmed, the step reached, and a sealed batch that may have reached the server. Before step 5, a run whose outcome differs from the confirmed fingerprint writes nothing and goes back to the preview. From step 5 on, the person's Merge stands: a record another device added meanwhile is merged by the same rules, and is written here before the link is marked done, so the stored cursor never claims a record this computer does not have.
+- **A batch is stored before it is sent**, with its `op_id`, and sent again byte for byte after a crash or a lost answer, so the server replays its first answer (8.3).
+- **Writes are whole files.** settings.json is changed in one write per step, servers.json in one, so a crash leaves each as it was before or after a step, never between.
+- **Joining** copies the saved passwords to the account's id first (never over a different one: a pair whose copy fails, or meets another password, stays two servers and the result names it). Then settings.json gets a copy of everything kept for the old id under the new id: keys with the id as a `:` part (`logs:<id>`), object fields named by the id or starting with `<id>:` (per-server maps, `<id>:<folder>` histories), and strings equal to the id (a saved command's `serverID`, a jump host). Then servers.json loses the old id, and only then its passwords and its entries in settings.json; that last clean-up runs the copy again first, whatever step a crash stopped at.
+- **The backup** is three files with one stamp: `servers.json.bak-<stamp>`, `settings.json.bak-<stamp>` and `link.json.bak-<stamp>`, which names the account and the joins (stamp `YYYYMMDDTHHMMSSZ`, files readable by the user only). Pruning removes the files of older stamps and nothing whose name is not exactly one of these. **Restore** lists the servers it would remove (with "has saved passwords"), add and change, and the settings keys it would change; it first copies a joined server's passwords back to its old id, then makes servers.json and settings.json the backup's. It changes nothing in the account.
+- **A tombstone in the account against a local item** under the same id: linking never deletes, so the local copy is uploaded again (the preview marks it). A local item without an edit time (settings and saved commands carry none on this computer before sync) never wins a difference: the account's copy is written here and the local one stays in the backup.
+- A local item that another device's checks would refuse (9) stays here and is listed as not uploaded; an account record this version cannot open or does not know is counted and left untouched.
+
 **Another account**
 
 The device remembers the id of the account it last synced with (`link_state.last_account`). If someone signs in as a different account, the records on this computer came from the first one, and the client **does not merge silently**: it names both accounts and asks whether to merge this computer's data into the new account (the same preview as above) or to keep this computer unlinked. This protects a shared computer from carrying one person's servers into another person's account, and protects a person who signs in with the wrong account from uploading everything into it.
@@ -196,8 +206,8 @@ K_id: 32 random bytes made once, kept across re-keys, makes record ids (5.5)
 ```
 
 - **KEK_p**: Argon2id with the parameters stored in the envelope, minimum t=3, m=64 MiB, p=4 at creation; a client refuses to open an envelope whose parameters exceed the caps in `internal/vault` (m ≤ 512 MiB, t ≤ 10, p ≤ 16).
-- **Secret Key** (after 1Password's two-secret key derivation): 16 random bytes made on the first device, shown as `DK1-` and 26 base32 characters in groups, with a check character. It is kept in the keychain of each device, never sent to the server and never derivable from anything the server holds. Because KEK_p needs both P and S, a copy of the passphrase envelope cannot be attacked offline by guessing the passphrase: the attacker would also have to guess 128 random bits. Binding `user_id` as the HKDF salt means a Secret Key from another account mixes to a different S.
-- **Recovery key**: 32 random bytes, shown as 52 base32 characters in groups of 4 plus a 4-character check, **once**. High entropy, so KEK_r = HKDF-SHA256 over it, with no password hashing needed.
+- **Secret Key** (after 1Password's two-secret key derivation): 16 random bytes made on the first device, shown as `DK1-XXXXX-XXXXX-XXXXX-XXXXX-XXXXXX-C`: 26 characters of Crockford base32 (no I, L, O, U; reading back accepts O for 0, I and L for 1, any case, spaces and dashes) and one check character from SHA-256 of a label and the key. It is kept in the keychain of each device, never sent to the server and never derivable from anything the server holds. Because KEK_p needs both P and S, a copy of the passphrase envelope cannot be attacked offline by guessing the passphrase: the attacker would also have to guess 128 random bits. Binding `user_id` as the HKDF salt means a Secret Key from another account mixes to a different S.
+- **Recovery key**: 32 random bytes, shown as 52 Crockford base32 characters in groups of 4 plus a 4-character check, **once**. High entropy, so KEK_r = HKDF-SHA256 over it, with no password hashing needed.
 - **VK** never leaves a client unwrapped and is never sent to the server in any form the server can open.
 
 ### 5.2 Key envelopes
@@ -213,6 +223,8 @@ envelope = { kind: "passphrase" | "recovery",
 AAD = "davish/envelope/v2" | user_id | kind | epoch | kdf params | salt
 ```
 
+Exact encoding (draft 3.1, `internal/vault/keys.go`): the AAD is the label, then each field with its length so that no two different envelopes share it, `"davish/envelope/v2" ‖ lp(user_id) ‖ lp(kind) ‖ u32(epoch) ‖ lp(alg) ‖ u32(t) ‖ u32(m) ‖ u32(p) ‖ lp(salt)`, where `lp` is a 2-byte big-endian length then the bytes and `u32` is big-endian; a recovery envelope has an empty `alg` and salt and zero costs. Fixed inputs and outputs are in `internal/vault/testdata/keys_vectors.json` for any other client.
+
 The passphrase envelope's AAD label moves to `v2` because KEK_p now includes the Secret Key; no `v1` envelope exists in production, so nothing is migrated.
 
 Binding `user_id`, `kind` and `epoch` as additional data stops the server from handing one user's envelope to another, or an old epoch's to a new one. `internal/vault` gains an optional `context` argument that is appended to the AAD it already authenticates; the `.davish` export passes none.
@@ -223,11 +235,14 @@ Binding `user_id`, `kind` and `epoch` as additional data stops the server from h
 ciphertext = XChaCha20-Poly1305(K_rec, nonce, plaintext, AAD)
 nonce      = 24 random bytes per encryption (never reused, never derived)
 AAD        = "davish/record/v1" | user_id | record_id | version | epoch
-plaintext  = JSON { type, localId, data, updatedAt, deviceId }   (5.6)
+plaintext  = JSON { type, localId, data, updatedAt, deviceId, deleted }   (5.6)
 ```
 
+Exact encoding (draft 3.2, `internal/sync/records`): `AAD = "davish/record/v1" ‖ lp(user_id) ‖ lp(record_id) ‖ u64(version) ‖ u32(epoch)`, with `lp` and the big-endian numbers as in 5.2. `K_rec` is that of the record's epoch (5.1). Before sealing, the plaintext JSON is padded: one `0x80` byte, then zero bytes up to the next size bucket of 1, 2, 4, … 64 KiB, and above that to the largest plaintext a record may have (128 KiB less the 16-byte tag). A padded plaintext whose length is not a bucket, or that does not end in `0x80` and zeros, is refused. Fixed inputs and outputs are in `internal/sync/records/testdata/records_vectors.json`.
+
 - The record **type, the host name and every field are inside the plaintext**. The server sees only: an opaque id, a size, a version, an epoch, a deleted flag and timestamps (section 11).
-- `version` in the AAD is the version **this ciphertext is stored under**. Moving an old ciphertext to a new version, to another record id, or to another user makes it fail to open.
+- `version` in the AAD is the version **this ciphertext is stored under**, which the server sets to `base_version + 1` (8.3). Moving an old ciphertext to a new version, to another record id, or to another user makes it fail to open.
+- `deleted` is sealed in the plaintext as well as stored in the clear (8.1), and a client refuses a record whose two flags differ, so the server cannot turn a live record into a tombstone or back.
 - **Failure to decrypt, to authenticate or to validate a record skips that record** and logs a warning with the record id. It never crashes the app and never overwrites local data.
 
 ### 5.4 What cannot be fixed by cryptography
@@ -250,15 +265,15 @@ id  = mac[0:16] with the version nibble set to 8 and the variant bits to 10 (RFC
 
 ### 5.6 What each record holds
 
-`plaintext = { type, localId, data, updatedAt, deviceId }`, as JSON, padded to the size buckets of section 11.
+`plaintext = { type, localId, data, updatedAt, deviceId, deleted }`, as JSON, padded to the size buckets of section 11. `updatedAt` is RFC 3339 and required; `deviceId` is the sending device's id; `deleted` is present only on a tombstone, which carries no `data`.
 
 | type | `localId` | `data` |
 |---|---|---|
 | `server` | the 16-hex store id | the fields of `portable.Record`, without `version`/`updatedAt` (they are outside) and **never** `ProxyTrust`, the control socket path or the detected distribution |
-| `setting` | the key | `{ key, value }`, and only keys on the allowlist of `internal/portable` |
-| `snippet` | the frontend id | `{ id, name, command, tags, alias, server? }` |
+| `setting` | the key | `{ key, value }`, and only keys on the allowlist of `internal/portable`. The keys are fields of the frontend's `settings` object in `settings.json`, not entries of their own |
+| `snippet` | the frontend id | `{ id, name, command, serverID, tags?, alias? }`, as `Snippet` in `apps/snippets/snippets.ts`; `serverID` is `""` for a command of every server. Name at most 200 characters, command at most 16 KiB with no control characters but tab and line breaks, at most 20 tags of 40 characters, alias as the app's own rule |
 
-An unknown `type` is skipped. Unknown fields inside a known type are dropped, never stored, so a newer client cannot smuggle data through an older one. Every record is validated as in section 9 before it reaches the store.
+An unknown `type` is skipped. Unknown fields inside a known type are dropped, never stored, so a newer client cannot smuggle data through an older one. A client runs the same checks on what it sends, so it never pushes a record another device would refuse; a local item that fails them stays on that computer. Every record is validated as in section 9 before it reaches the store.
 
 ### 5.7 Pinned keys and proof of a re-key
 

@@ -7,9 +7,31 @@ Mọi thay đổi đáng chú ý của Davish. Định dạng theo [Keep a Chang
 ### Thêm
 - **Nhúng Services**: ứng dụng khởi chạy có thể hiển thị mô-đun Services chỉ đọc cho một máy cục bộ hoặc máy qua SSH qua [cầu nối panel](docs/panel.md).
 
+## [1.16.1] - 2026-12-10
+
+### Bảo mật
+- **Bản vá bảo mật, nên cập nhật ngay** (cảm ơn @cytostatic đã tìm ra lỗi và viết phần lớn bản vá): bản này sửa tám lỗi bảo mật, trong đó một lỗi nghiêm trọng trên Linux. Chi tiết sẽ được công bố trong GitHub security advisory khi phần lớn người dùng đã cập nhật.
+
+### Thêm
+- **Font mono đã cài trên máy** (#445, cảm ơn @kotsiossp97): sau khi chọn font Hệ thống ở Cài đặt → Giao diện, có thể nhập tên một font đã cài trên máy (ví dụ một Nerd Font) cho Terminal, Editor và Logs. Lựa chọn và tên font được lưu; font riêng ở Cài đặt → Terminal vẫn chỉ áp dụng cho Terminal và được ưu tiên ở đó.
+- **Bình luận trên davish.app**: dưới mỗi bài blog, mỗi phiên bản trong changelog và mỗi trang tài liệu giờ có phần bình luận, dùng tài khoản Davish. Ai cũng đọc được; muốn viết thì đăng nhập, xác nhận e-mail và chọn username trong trang tài khoản. Bình luận hiện username, họ tên và ảnh, không bao giờ hiện e-mail. Trả lời được một cấp, sửa và xóa bình luận của mình, báo cáo bình luận của người khác (bị ba tài khoản báo cáo thì tự ẩn). Máy chủ tài khoản giữ thêm nội dung bình luận, trang và thời điểm viết; xóa tài khoản sẽ xóa nội dung các bình luận, và file xuất dữ liệu ở trang tài khoản có danh sách bình luận ([Quyền riêng tư](https://davish.app/vi/privacy/)).
+- **Xóa tất cả thông báo** (#440, cảm ơn @tian2992): menu thông báo trên menu bar có nút **Xóa tất cả** khi có từ hai thông báo trở lên, dọn cả danh sách lẫn các banner ở góc màn hình. Chỉ dọn thông báo trong Davish, không đổi gì trên server.
+
 ### Đổi
+- **Trên Linux, Browser mở trang của server bằng trình duyệt mặc định**, qua cùng proxy trên máy này, mỗi trang ở một địa chỉ riêng (`s….localhost`); cửa sổ Davish không còn hiện các trang đó. macOS và Windows không đổi.
+- **Khóa app giờ bảo vệ cả mật khẩu đã lưu**: khi bật khóa, mật khẩu server đã lưu được mã hóa bằng khóa mà chỉ mật khẩu khóa app mở được. Touch ID mở khóa được sau khi đã gõ mật khẩu khóa app một lần kể từ lúc mở Davish. Nếu mục keychain của khóa bị xóa, hãy gõ lại các mật khẩu đã lưu.
+- **Host key từ OpenSSH**: Davish tin thêm các host key trong `~/.ssh/known_hosts` (và `/etc/ssh/ssh_known_hosts` trên macOS và Linux), chỉ đọc, và từ chối khóa mà OpenSSH đánh dấu `@revoked`. Khóa khác với dòng của OpenSSH bị từ chối, và log ghi dòng cần xóa bằng `ssh-keygen -R`.
+- **Tải lên hoặc chép cả thư mục** vào thư mục mà người dùng khác đổi tên được đồ bên trong sẽ bị từ chối; hãy tải từng file, hoặc vào thư mục chỉ bạn thay đổi được.
+- **File tải về trên macOS** mang dấu quarantine, như file trình duyệt tải về.
+- **Proxy command luôn được hỏi xác nhận** trước lần chạy đầu, dù server được lưu bằng cách nào.
 - **Kéo được mép thanh bên trong Git, Services, Docker và các app cùng bố cục**: kéo viền giữa thanh bên và danh sách để nới rộng tới 420px hoặc thu hẹp còn 150px (phím ← → khi viền đang focus); mỗi app nhớ độ rộng riêng, nhấp đúp để trả về mặc định. Ô tìm kiếm nằm giữa thanh công cụ và rộng hơn, và vạch xanh khi rê chuột lên viền nhạt hơn.
 - **Nút gọn trong app Git**: các nút của panel chi tiết và thanh công cụ là nút viền mảnh, thấp hơn; Fetch và Pull chung một cụm, Pull hiện số commit đang chậm so với remote; Cài dependency chuyển vào menu ⋯ cạnh Deploy; thanh công cụ có cụm Thêm thư mục | Clone | ⋯ kèm chữ thay vì chỉ có icon.
+
+### Sửa
+- **File `.davish` không mang theo cài đặt giao diện nào**: từ 1.16.0, **Xuất cấu hình ra file mã hóa…** tìm theme, cỡ Dock, font Terminal… sai chỗ trong `settings.json` nên file chỉ có danh sách server, và nhập một file có cài đặt thì ghi chúng ra chỗ app không đọc. Giờ file mang theo các cài đặt giao diện như đã hứa, và nhập thì áp dụng ngay, không cần mở lại app. *Thay thế* ghi mọi cài đặt có trong file; *Gộp* chỉ điền cài đặt máy này chưa từng lưu, nên trên máy đã chỉnh cài đặt thì chọn Thay thế để lấy chúng. Khóa app, hỏi sudo, tự cập nhật và GPU vẫn không bao giờ đi theo file. File xuất từ 1.16.0 không có cài đặt; xuất lại sau khi cập nhật để mang chúng theo.
+- **Tên icon trên desktop khó đọc trên ảnh nền tối**: menu bar đã tự đổi chữ trắng trên ảnh tối, nhưng tên các icon trên desktop vẫn giữ màu theo theme nên chữ đen trên nền tối. Giờ tên icon theo độ sáng của cả bức ảnh: chữ sáng kèm bóng mờ trên ảnh tối, chữ tối kèm viền sáng trên ảnh sáng.
+- **Terminal báo `__davish_mark: command not found` sau mỗi lệnh**: sau khi bấm Deploy trong app Git hoặc chạy một lối tắt script, mọi lệnh gõ tiếp trong tab đó in ra dòng lỗi này. Nguyên nhân là prompt của Terminal và dấu tiến độ của Deploy dùng chung một tên hàm, và Deploy xóa hàm đó khi chạy xong. Tab mở sau khi cập nhật không còn lỗi; tab đang lỗi thì mở tab mới, hoặc gõ `trap - DEBUG`.
+- **Thay host key đã đổi ngay trong app** (#447, cảm ơn @tian2992): khi host key của server đổi, Davish vẫn từ chối kết nối, nhưng hộp lỗi giờ có nút **Xem key mới…**: nó cho thấy vân tay key cũ sẽ bị xóa khỏi known_hosts riêng của Davish, vân tay key mới server đưa ra, lệnh để so trên server, và chỉ thay khi bạn gõ đúng tên host. Trước đây phải tự sửa `~/.config/davish/known_hosts`; xóa key trong `~/.ssh/known_hosts` không có tác dụng với Davish. Dòng `@revoked` và key của host khác không bao giờ bị đụng.
 
 ## [1.16.0] - 2026-12-08
 

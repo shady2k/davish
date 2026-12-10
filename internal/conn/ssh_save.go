@@ -42,7 +42,8 @@ func (f sshFilesystem) replace(ctx context.Context, p string, data []byte, expec
 			_ = f.client.Remove(tmp)
 		}
 	}()
-	if err := writeTemp(ctx, f.client, tmp, out, data, orig); err != nil {
+	written, err := writeTemp(ctx, out, data, orig)
+	if err != nil {
 		return FileInfo{}, err
 	}
 	if expect != nil {
@@ -61,9 +62,16 @@ func (f sshFilesystem) replace(ctx context.Context, p string, data []byte, expec
 		return FileInfo{}, normalizeFileError(err)
 	}
 	renamed = true
-	info, err := f.client.Stat(target)
+	info, err := f.client.Lstat(target)
 	if err != nil {
 		return FileInfo{}, normalizeFileError(err)
+	}
+	if !info.Mode().IsRegular() || info.Size() != written.Size() {
+		return FileInfo{}, apperr.New(apperr.FSReplaced, "the file was replaced while it was being saved")
+	}
+	want, got := sftpAttrs(written), sftpAttrs(info)
+	if want != nil && got != nil && (want.UID != got.UID || want.GID != got.GID) {
+		return FileInfo{}, apperr.New(apperr.FSReplaced, "the file was replaced while it was being saved")
 	}
 	return fileInfo(target, info), nil
 }
@@ -78,8 +86,16 @@ func changedFile() error {
 
 func (f sshFilesystem) ResolveReplacement(p string) (string, fs.FileInfo, error) {
 	target := p
-	if fi, err := f.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		if target, err = f.RealPath(p); err != nil {
+	link, err := f.Lstat(p)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", nil, err
+	}
+	if err == nil && link.Mode()&os.ModeSymlink != 0 {
+		target, err = f.RealPath(p)
+		if err != nil {
+			return "", nil, err
+		}
+		if err := f.checkLinkOwner(link, target); err != nil {
 			return "", nil, err
 		}
 	}
@@ -110,34 +126,58 @@ func (r sshContextReader) Read(p []byte) (int, error) {
 	return r.reader.Read(p)
 }
 
-// writeTemp writes data to tmp and gives it orig's owner and mode.
-func writeTemp(ctx context.Context, sc *sftp.Client, tmp string, f *sftp.File, data []byte, orig *POSIXAttrs) error {
-	_, err := io.Copy(f, sshContextReader{ctx, bytes.NewReader(data)})
-	if cerr := f.Close(); err == nil {
-		err = cerr
+func (f sshFilesystem) checkLinkOwner(link fs.FileInfo, target string) error {
+	refuse := apperr.New(apperr.FSPermissionDenied, "this is a link made by another user to a file that is not theirs, so it is not written through")
+	owner, _ := link.Sys().(*POSIXAttrs)
+	if owner == nil {
+		return refuse
 	}
-	if err != nil {
-		return normalizeFileError(err)
-	}
-	if orig == nil {
+	if owner.UID == 0 {
 		return nil
 	}
-
-	// Owner first: chown clears setuid and setgid.
-	fi, err := sc.Stat(tmp)
+	info, err := f.Stat(target)
 	if err != nil {
-		return normalizeFileError(err)
+		return refuse
 	}
-	if st := sftpAttrs(fi); st == nil || st.UID != orig.UID || st.GID != orig.GID {
-		if err := sc.Chown(tmp, int(orig.UID), int(orig.GID)); err != nil {
-			// Writing anyway would hand the file to us; refuse instead.
+	attrs, _ := info.Sys().(*POSIXAttrs)
+	if attrs == nil || !linkAllowed(owner.UID, attrs.UID) {
+		return refuse
+	}
+	return nil
+}
+
+func linkAllowed(linkUID, targetUID uint32) bool {
+	return linkUID == 0 || linkUID == targetUID
+}
+
+// writeTemp sets attributes on the open file and returns its attributes before close.
+func writeTemp(ctx context.Context, f *sftp.File, data []byte, orig *POSIXAttrs) (fs.FileInfo, error) {
+	_, err := io.Copy(f, sshContextReader{ctx, bytes.NewReader(data)})
+	if err == nil && orig != nil {
+		err = keepOwnerAndMode(f, orig)
+	}
+	var info fs.FileInfo
+	if err == nil {
+		info, err = f.Stat()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return info, normalizeFileError(err)
+}
+
+func keepOwnerAndMode(f *sftp.File, orig *POSIXAttrs) error {
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	// Owner first: chown clears setuid and setgid.
+	if st := sftpAttrs(info); st == nil || st.UID != orig.UID || st.GID != orig.GID {
+		if err := f.Chown(int(orig.UID), int(orig.GID)); err != nil {
 			return apperr.Wrap(apperr.FSPermissionDenied, "cannot keep the file's owner", err)
 		}
 	}
-	if err := sc.Chmod(tmp, fileMode(orig.Mode)); err != nil {
-		return normalizeFileError(err)
-	}
-	return nil
+	return f.Chmod(fileMode(orig.Mode))
 }
 
 // fileMode converts POSIX permission bits to what sftp.Chmod expects.

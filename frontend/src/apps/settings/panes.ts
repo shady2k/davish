@@ -46,6 +46,7 @@ function words(p: Pane): string[] {
         s.wallpaperPicture,
         s.wallpaperDim,
         s.monoFont,
+        s.systemFont,
       ]
     case 'performance':
       return [
@@ -100,7 +101,7 @@ function words(p: Pane): string[] {
     case 'alerts':
       return [s.alertMem, s.alertDisk, s.alertHold]
     case 'security':
-      return [s.sudoPrompt, s.sudoForget]
+      return [s.sudoPrompt, s.sudoForget, s.gitAvatars]
     case 'about':
       return ['Davish', s.updates, s.autoUpdate, s.checkNow]
   }

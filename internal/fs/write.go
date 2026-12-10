@@ -2,8 +2,8 @@ package fs
 
 import (
 	"context"
-	"io"
 	"os"
+	"path"
 	"strconv"
 	"time"
 
@@ -102,9 +102,20 @@ func backupName(p string, at time.Time) string {
 	return p + ".bak-" + at.UTC().Format("20060102T150405Z")
 }
 
-// backup copies p to its backup name, keeping mode and times, and returns
-// the backup's path. Two saves in the same second get "-2", "-3"…
-func backup(ctx context.Context, sc conn.Filesystem, p string, at time.Time) (string, error) {
+type backupFS interface {
+	Lstat(string) (os.FileInfo, error)
+	RealPath(string) (string, error)
+	Open(string) (conn.FileReader, error)
+	OpenFile(string, int) (conn.FileWriter, error)
+	Chtimes(string, time.Time, time.Time) error
+	Remove(string) error
+}
+
+// backup copies p to its backup name, keeping its mode, and its times only
+// in a folder where no one but root and the login can rename things on the
+// way (times can be set only by path). It returns the backup's path. Two
+// saves in the same second get "-2", "-3"…
+func backup(ctx context.Context, sc backupFS, p string, at time.Time) (string, error) {
 	src, err := sc.Open(p)
 	if err != nil {
 		return "", mapErr("backup", err)
@@ -116,7 +127,7 @@ func backup(ctx context.Context, sc conn.Filesystem, p string, at time.Time) (st
 	}
 
 	base := backupName(p, at)
-	var dst io.WriteCloser
+	var dst *sftp.File
 	name := base
 	for n := 2; ; n++ {
 		dst, err = sc.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
@@ -128,19 +139,70 @@ func backup(ctx context.Context, sc conn.Filesystem, p string, at time.Time) (st
 		}
 		name = base + "-" + strconv.Itoa(n)
 	}
-	_, err = io.Copy(dst, ctxReader{ctx, src})
+	// Closed to everyone else before any content goes in: a new file gets the
+	// server's default mode, and this one may hold what only its owner reads.
+	err = dst.Chmod(0o600)
+	if err == nil {
+		_, err = io.Copy(dst, ctxReader{ctx, src})
+	}
+	if err == nil {
+		// On the open file, not by name: the name is easy to guess, and a link
+		// put there after the file was made would take the mode instead.
+		err = dst.Chmod(fi.Mode().Perm())
+	}
+	var made os.FileInfo
+	if err == nil {
+		made, err = dst.Stat()
+	}
 	if cerr := dst.Close(); err == nil {
 		err = cerr
 	}
+	// Times can only be set by path, so only where no one else can rename
+	// things on the way, and by the real path that was checked.
 	if err == nil {
-		err = sc.Chmod(name, fi.Mode().Perm())
-	}
-	if err == nil {
-		err = sc.Chtimes(name, fi.ModTime(), fi.ModTime())
+		err = keepBackupTimes(sc, name, made, fi.ModTime())
 	}
 	if err != nil {
 		sc.Remove(name) //nolint:errcheck,gosec // best effort cleanup
 		return "", mapErr("backup", err)
 	}
 	return name, nil
+}
+
+// keepBackupTimes gives the backup at name the times at, when no one but root
+// and the login can rename things in its folder or on the way to it, and
+// does nothing otherwise. The login is the owner of the backup just made
+// through this session (made, read through its handle).
+func keepBackupTimes(sc backupFS, name string, made os.FileInfo, at time.Time) error {
+	st, ok := fileStat(made)
+	if !ok {
+		return nil
+	}
+	dir, err := trustedDir(backupDirFiles(sc), path.Dir(name), func(string) (uint32, error) { return st.UID, nil })
+	if err != nil {
+		// A folder others can change, or one that cannot be checked: the
+		// backup keeps its own times.
+		return nil
+	}
+	return setBackupTimes(sc, path.Join(dir, path.Base(name)), made, at)
+}
+
+// setBackupTimes gives the backup the times of the original. SFTP can set
+// times only by path, so the name is first looked at without following a link,
+// and left alone unless it is still the file just made. Times are the only
+// thing that path could still change, and never a mode or an owner.
+func setBackupTimes(sc backupFS, name string, made os.FileInfo, at time.Time) error {
+	now, err := sc.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !now.Mode().IsRegular() || now.Size() != made.Size() {
+		return apperr.New(apperr.FSChanged, "the backup was replaced while it was being made")
+	}
+	if a, aok := fileStat(made); aok {
+		if b, bok := fileStat(now); bok && (a.UID != b.UID || a.GID != b.GID) {
+			return apperr.New(apperr.FSChanged, "the backup was replaced while it was being made")
+		}
+	}
+	return sc.Chtimes(name, at, at)
 }

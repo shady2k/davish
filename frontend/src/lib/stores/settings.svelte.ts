@@ -19,7 +19,7 @@ import {
   type MascotChoices,
   type MascotStat,
 } from '../mascot/mood'
-import { load, save } from './persist'
+import { initPersist, load, save } from './persist'
 
 export const WALLPAPER_ACCENTS = [
   '#8fb2ff',
@@ -206,6 +206,7 @@ interface SettingsData extends StoredPerf {
   terminalPrompt: boolean
   terminalAbbrev: boolean
   monoFont: MonoFont
+  systemMonoFont: string
   dockSize: DockSize
   dockAutohide: boolean
   dockPosition: DockPosition
@@ -232,6 +233,8 @@ interface SettingsData extends StoredPerf {
   /** Whether Davish asks for a sudo password at all (#284); off, it only uses root or sudo without one. */
   sudoPrompt: boolean
   autoUpdate: boolean
+  /** Git shows authors' pictures from GitHub and Gravatar; off, initials only. */
+  gitAvatars: boolean
 }
 
 /** The choices for forgetting an unused sudo password, in minutes; 0 is never. */
@@ -256,6 +259,7 @@ const defaults: SettingsData = {
   terminalPrompt: true,
   terminalAbbrev: true,
   monoFont: 'jetbrains',
+  systemMonoFont: '',
   dockSize: 'medium',
   dockAutohide: false,
   dockPosition: 'bottom',
@@ -277,6 +281,7 @@ const defaults: SettingsData = {
   sudoForgetAfter: 15,
   sudoPrompt: true,
   autoUpdate: true,
+  gitAvatars: false,
 }
 
 function fields(
@@ -317,6 +322,12 @@ class Settings {
   #bootWebKit = { noDmabuf: false, noCompositing: false }
 
   constructor() {
+    const knobs = this.#read()
+    this.#bootWebKit = { noDmabuf: knobs.noDmabuf, noCompositing: knobs.noCompositing }
+  }
+
+  /** Takes the stored settings as the ones in use; returns their knobs. */
+  #read(): Knobs {
     const raw = load<StoredPerf | null>('settings', null)
     const migrated = migratePerf(raw)
     const base = raw && typeof raw === 'object' ? { ...defaults, ...raw } : { ...defaults }
@@ -326,10 +337,17 @@ class Settings {
       perfLater: migrated.later,
       ...fields(migrated.knobs),
     }
-    this.#bootWebKit = {
-      noDmabuf: migrated.knobs.noDmabuf,
-      noCompositing: migrated.knobs.noCompositing,
-    }
+    return migrated.knobs
+  }
+
+  /**
+   * Picks up settings Go wrote into settings.json (an import), so the next
+   * change does not write the old ones back over them. The WebKit flags this
+   * process started with stay as they were.
+   */
+  async reload() {
+    await initPersist()
+    this.#read()
   }
 
   get theme(): Theme {
@@ -444,14 +462,14 @@ class Settings {
   get terminalBlink() {
     return this.#data.terminalBlink === true
   }
-  /** The family the person named for Terminal only; empty for the app's monospace font. */
+  /** The family the person named for Terminal only; empty uses the app's monospace font. */
   get terminalFont() {
     return cleanFontName(this.#data.terminalFont)
   }
-  /** The CSS font-family of Terminal: the named font if installed, then monoFamily. */
+  /** The CSS font-family of Terminal: its override first, then monoFamily. */
   get terminalFontFamily() {
-    const name = this.terminalFont
-    return name ? `'${name}', ${this.monoFamily}` : this.monoFamily
+    const custom = this.terminalFont
+    return custom ? `'${custom}', ${this.monoFamily}` : this.monoFamily
   }
   get terminalScrollback(): TerminalScrollback {
     return clampScrollback(this.#data.terminalScrollback)
@@ -462,9 +480,15 @@ class Settings {
   get monoFont(): MonoFont {
     return this.#data.monoFont in MONO_FAMILIES ? this.#data.monoFont : 'jetbrains'
   }
-  /** The CSS font-family of monoFont. */
+  /** The installed family chosen for the System monospace option. */
+  get systemMonoFont() {
+    return cleanFontName(this.#data.systemMonoFont)
+  }
+  /** The CSS font-family of the global monospace setting. */
   get monoFamily() {
-    return MONO_FAMILIES[this.monoFont]
+    const custom = this.monoFont === 'system' ? this.systemMonoFont : ''
+    const fallback = MONO_FAMILIES[this.monoFont]
+    return custom ? `'${custom}', ${fallback}` : fallback
   }
   get dockSize(): DockSize {
     return this.#data.dockSize in DOCK_SIZES ? this.#data.dockSize : 'medium'
@@ -566,6 +590,14 @@ class Settings {
   /** Look for a new Davish on GitHub on its own (ADR 0009). */
   get autoUpdate() {
     return this.#data.autoUpdate !== false
+  }
+
+  /**
+   * Git asks GitHub and Gravatar for authors' pictures. Off until turned on:
+   * besides the servers, Davish only talks to GitHub Releases on its own.
+   */
+  get gitAvatars() {
+    return this.#data.gitAvatars === true
   }
 
   /** Idle minutes before the app locks; 0 is never. */

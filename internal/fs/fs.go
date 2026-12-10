@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/pkg/sftp"
+
 	"davish/internal/apperr"
 	"davish/internal/audit"
 	"davish/internal/conn"
@@ -315,8 +317,17 @@ func (c ctxReader) Read(p []byte) (int, error) {
 
 // fileStat returns the raw attributes when the server sent them.
 func fileStat(fi iofs.FileInfo) (*conn.POSIXAttrs, bool) {
-	st, ok := fi.Sys().(*conn.POSIXAttrs)
-	return st, ok && st != nil
+	switch attrs := fi.Sys().(type) {
+	case *conn.POSIXAttrs:
+		return attrs, attrs != nil
+	case *sftp.FileStat:
+		if attrs == nil {
+			return nil, false
+		}
+		return &conn.POSIXAttrs{Mode: attrs.Mode, UID: attrs.UID, GID: attrs.GID}, true
+	default:
+		return nil, false
+	}
 }
 
 func (s *Service) filesystem(ctx context.Context, id string) (conn.Filesystem, error) {

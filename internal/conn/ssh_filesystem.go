@@ -2,7 +2,6 @@ package conn
 
 import (
 	"context"
-	"io"
 	"io/fs"
 	"time"
 
@@ -85,12 +84,12 @@ func (f sshFilesystem) Open(p string) (FileReader, error) {
 	return sshFileReader{file}, nil
 }
 
-func (f sshFilesystem) OpenFile(p string, flag int) (io.WriteCloser, error) {
+func (f sshFilesystem) OpenFile(p string, flag int) (FileWriter, error) {
 	file, err := f.client.OpenFile(p, flag)
 	if err != nil {
 		return nil, normalizeFileError(err)
 	}
-	return file, nil
+	return sshFileReader{file}, nil
 }
 
 func (f sshFilesystem) Mkdir(p string) error { return normalizeFileError(f.client.Mkdir(p)) }

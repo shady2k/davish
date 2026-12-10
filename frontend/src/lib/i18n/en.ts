@@ -191,6 +191,10 @@ const en = {
     badAddress: 'Only localhost:<port> of the server can be opened, over http.',
     offline: 'Server not connected',
     offlineHint: 'The browser uses the server’s SSH connection.',
+    outside: 'Opened in your browser',
+    outsideHint:
+      'On Linux, pages open in your default browser, through the same proxy on this computer.',
+    openAgain: 'Open again',
   },
   security: {
     offline: 'Server not connected',
@@ -2022,6 +2026,7 @@ const en = {
     confirmDeleteButton: 'Delete',
   },
   connError: {
+    viewNewKey: 'View the new key…',
     title: (name: string) => `Could not connect to “${name}”`,
     hint: 'The box below says what went wrong. Copy it and send it with your bug report: it holds no password, key, host or user name.',
     copy: 'Copy error',
@@ -2042,14 +2047,27 @@ const en = {
     fingerprint: 'Fingerprint',
     accept: 'Trust and connect',
     reject: 'Cancel',
+    changed: {
+      title: (name: string) => `The host key of ${name} changed`,
+      warn: 'The key the server just presented differs from the one Davish saved. The server may have been reinstalled or its key replaced, but someone in the middle could also be reading the connection. Replace it only if you know why the key changed and you compared the new fingerprint with the one on the server itself.',
+      check: 'On the server, this prints the real fingerprint to compare:',
+      host: 'Server',
+      remove: "Will be removed from Davish's known_hosts",
+      add: 'New key the server presented',
+      type: (host: string) => `Type ${host} to confirm`,
+      replace: 'Replace key and connect',
+      loading: 'Reading the keys…',
+      none: 'Davish holds no other key for this server.',
+    },
   },
   proxyConfirm: {
     title: (name: string) => `Run this command to reach ${name}?`,
-    body: 'This server is reached through a command that runs on this computer, as ssh does with a ProxyCommand. It was not typed here (it came from an import, say), so Davish asks once. This is the line it will run:',
+    body: 'This server is reached through a command that runs on this computer, as ssh does with a ProxyCommand. Davish asks once before it first runs it, whether you typed it or it came from an import. This is the line it will run:',
     action: 'Run and remember',
     note: 'Davish asks again if the command changes.',
   },
   notifications: {
+    clearAll: 'Clear all',
     showDisk: 'Show disk',
     title: 'Notifications',
     empty: 'No notifications',
@@ -2237,6 +2255,7 @@ const en = {
     copy: 'Copy',
     paste: 'Paste',
     selectAll: 'Select all',
+    inputRefused: 'Command not typed: it has a control character',
     mockBanner:
       '\x1b[33mSimulated session:\x1b[0m no real SSH connection. Type \x1b[1mhelp\x1b[0m to see the commands.',
   },
@@ -2473,6 +2492,82 @@ const en = {
     openFolder: 'Open folder',
     route: (from: string, to: string) => `${from} → ${to}`,
   },
+  sync: {
+    title: 'davish.app account',
+    beta: 'Beta',
+    intro:
+      'Link this computer to your davish.app account. Syncing servers, settings and saved commands, end-to-end encrypted, comes in later steps of the beta. Without an account Davish works as before and nothing leaves this computer.',
+    signIn: 'Sign in',
+    create: 'Create account',
+    waiting: 'Confirm this code on davish.app',
+    codeHint: 'Confirm only if the browser shows this same code.',
+    openAgain: 'Open the page again',
+    signedInAs: (email: string) => `Signed in as ${email}`,
+    devices: (n: number) => (n === 1 ? '1 device signed in' : `${n} devices signed in`),
+    signOut: 'Sign out',
+    signOutHint: 'Signing out keeps every server, setting and saved command on this computer.',
+    noKeychain:
+      'This computer has no keychain, so the sign-in cannot be kept: sign in again next time Davish starts.',
+    keys: {
+      title: 'Encrypted sync',
+      noneIntro:
+        'Turn sync on to set a passphrase for the account. Data is encrypted on this computer before it leaves; the server cannot read it.',
+      turnOn: 'Turn on sync…',
+      passphrase: 'Passphrase',
+      passphraseHint:
+        'At least 10 characters, not your davish.app sign-in password. Davish never sends the passphrase anywhere.',
+      repeat: 'Repeat passphrase',
+      mismatch: 'The two passphrases differ.',
+      create: 'Create keys',
+      working: 'Working…',
+      kitTitle: 'Emergency Kit',
+      kitIntro:
+        'Shown once. Keep it somewhere safe, off this computer: on paper or in a password manager.',
+      secretKey: 'Secret Key',
+      secretKeyHint: 'Needed with the passphrase to add a new computer.',
+      recoveryKey: 'Recovery key',
+      recoveryKeyHint: 'Opens the account if you forget the passphrase.',
+      warning:
+        'Davish cannot recover your data if you lose both the passphrase and the recovery key.',
+      copy: 'Copy',
+      copied: 'Copied',
+      save: 'Save to file…',
+      saveTitle: 'Save Emergency Kit',
+      saved: (path: string) => `Saved: ${path}`,
+      confirm: 'I have kept the Emergency Kit somewhere safe',
+      done: 'Done',
+      lockedIntro:
+        'Sync is on for this account. Unlock it on this computer with your passphrase and the Secret Key from the Emergency Kit.',
+      unlock: 'Unlock',
+      useRecovery: 'Use the recovery key',
+      usePassphrase: 'Use the passphrase and Secret Key',
+      unlocked: 'Sync is unlocked on this computer.',
+      unlockedHint: 'Nothing syncs yet: that comes in later steps of the beta.',
+      fileHead: 'Davish Emergency Kit',
+      fileMade: (date: string, email: string) => `Made on ${date} for ${email}`,
+      fileKeep:
+        'Keep this file somewhere safe, off your computer. Anyone with this Secret Key and your passphrase, or with the recovery key, can open your synced data.',
+      errors: {
+        passphrase_short: 'The passphrase needs at least 10 characters.',
+        passphrase_common: 'This passphrase is too common. Choose a phrase of your own.',
+        keys_exist: 'Sync was turned on from another computer. Unlock it with the Emergency Kit.',
+        wrong_unlock: 'The passphrase, Secret Key or recovery key is wrong.',
+        key_typo: 'The key was not typed correctly. Check each character.',
+        key_changed:
+          "The account's key differs from the one this computer saw before, so Davish stopped sync. Check from another of your computers.",
+        new_epoch:
+          'The account was re-keyed and this version of Davish cannot follow yet. Update Davish.',
+      },
+    },
+    errors: {
+      denied: 'The sign-in was refused on davish.app.',
+      expired: 'The code expired. Sign in again.',
+      signed_out: 'This computer was signed out of davish.app. Sign in again.',
+      network: 'davish.app could not be reached. Check the connection and try again.',
+      bad_server: 'davish.app answered something unexpected, so Davish stopped.',
+      rate_limited: 'Too many attempts. Wait a moment and try again.',
+    },
+  },
   settings: {
     general: 'General',
     keyboard: 'Keyboard',
@@ -2641,8 +2736,12 @@ const en = {
     editorIndents: { '2': '2 spaces', '4': '4 spaces', tab: 'Tab' },
     termFont: 'Font',
     termFontHint:
-      'A font installed on this computer, for Terminal only. Leave empty to use the monospace font below.',
+      'A font installed on this computer, for Terminal only. Leave empty to use the monospace font from Appearance.',
     termFontPlaceholder: 'Default',
+    systemFont: 'Installed font',
+    systemFontHint:
+      'A font installed on this computer for monospace text in Terminal, Editor and Logs. Leave empty to use the system default.',
+    systemFontPlaceholder: 'System default',
     termCursor: 'Cursor',
     termCursors: { bar: 'Bar', block: 'Block', underline: 'Underline' },
     termBlink: 'Blinking cursor',
@@ -2710,6 +2809,9 @@ const en = {
       'Asks GitHub Releases when the app opens and every 6 hours. This is the only Internet connection besides SSH; nothing about you is sent.',
     version: (v: string) => `Davish ${v}`,
     checkNow: 'Check now',
+    gitAvatars: 'Git author pictures',
+    gitAvatarsHint:
+      'Loads the pictures of commit authors and of your GitHub account from GitHub and Gravatar, which then see the GitHub login or a hash of the email. Off, Git shows initials and Davish does not contact them.',
     lockAfters: { 0: 'Never', 5: '5 min', 15: '15 min', 30: '30 min', 60: '1 hour' },
     sudoPrompt: 'Type sudo passwords in Davish',
     sudoPromptHint:
@@ -3935,6 +4037,8 @@ const en = {
     INTERNAL: 'Something went wrong.',
     CONN_HOSTKEY_CHANGED:
       'The server’s host key changed. The connection was refused to protect you.',
+    CONN_HOSTKEY_OPENSSH:
+      'Your OpenSSH known_hosts refuses this server’s key: it holds a different key for the host, or marks this one @revoked. The log names the line. If the server was reinstalled, remove the old entry with ssh-keygen -R, then connect again.',
     CONN_AUTH_FAILED: 'Authentication failed. Check the user, key or password.',
     CONN_HOSTKEY_UNKNOWN: 'This server has never been connected. Check and accept its host key.',
     CONN_UNREACHABLE: 'Could not reach the server. Check the host, port and network.',
@@ -3961,8 +4065,12 @@ const en = {
     FS_TOO_LARGE: 'The file is too large to open directly. Download it instead.',
     FS_STALE: 'The file or folder changed since you confirmed. Please try again.',
     FS_CHANGED: 'The file changed on the server since you opened it.',
+    FS_REPLACED:
+      'Someone replaced the file while Davish was putting it in place, so it may not hold what you sent. Check who else can change this folder.',
     FS_PROTECTED:
       'Davish does not do this as root: the path is a vital part of the system, or goes through a link or folder another user owns or may write, who could send root elsewhere. Use sudoedit or sudo in Terminal if you are sure.',
+    FS_SHARED_FOLDER:
+      'Other users can rename things in this folder or on the way to it, so Davish does not build a folder there: they could send what it writes somewhere else. Upload or copy the files one by one, or into a folder only you can change.',
     CMD_NEEDS_ROOT: 'This command needs root.',
     CMD_MISSING: 'The server lacks a program this action needs (for example zip).',
     CMD_TOO_OLD:
@@ -3996,6 +4104,8 @@ const en = {
     UPDATE_UNAVAILABLE: 'Could not check for updates (GitHub did not answer).',
     UPDATE_UNSIGNED:
       'This release is not signed for self-update. Download it from the release page.',
+    UPDATE_VERSION_MISMATCH:
+      "This release's file is for another version, so Davish did not install it.",
     UPDATE_BAD_SIGNATURE:
       'The download does not match its signature, so it was not installed. Download it from the release page.',
     UPDATE_NO_WRITE:
