@@ -1,16 +1,10 @@
 // Typed wrappers for the monitor bindings (internal/app/monitor.go).
+import { panelBinding } from './panel'
 import { hasRuntime } from './runtime'
 import * as App from '../../../wailsjs/go/app/App'
 
 const inPanel = import.meta.env.MODE === 'panel'
 export const hasMonitorBackend = inPanel || hasRuntime
-
-function unavailable<T>(): Promise<T> {
-  return Promise.reject({
-    code: 'PLATFORM_UNSUPPORTED',
-    message: 'This monitor detail requires a remote operation.',
-  })
-}
 
 /** Starts sysmon:tick for the server; pair every call with monitorUnwatch. */
 export const monitorWatch = (serverID: string): Promise<void> => App.MonitorWatch(serverID)
@@ -47,7 +41,7 @@ export interface ProcessList {
 
 /** The 50 busiest processes by sortBy; CPU is measured since the previous call. */
 export const monitorProcesses = (serverID: string, sortBy: ProcessSort): Promise<ProcessList> =>
-  inPanel ? unavailable() : App.MonitorProcesses(serverID, sortBy)
+  inPanel ? panelBinding('MonitorProcesses', sortBy) : App.MonitorProcesses(serverID, sortBy)
 
 /** One process on one GPU, like a row of nvtop. A reading nobody reports is -1. */
 export interface GPUProcess {
@@ -78,7 +72,7 @@ export interface GPUProcessList {
 
 /** Every process on the server's GPUs; CPU is measured since the previous call. */
 export const monitorGPUProcesses = (serverID: string): Promise<GPUProcessList> =>
-  inPanel ? unavailable() : App.MonitorGPUProcesses(serverID)
+  inPanel ? panelBinding('MonitorGPUProcesses') : App.MonitorGPUProcesses(serverID)
 
 /** Fields the server does not reveal are empty. */
 /** A block device and what is on it (internal/sysmon.Disk). */
@@ -125,7 +119,9 @@ export interface SystemInfo {
 }
 
 export const monitorSystemInfo = (serverID: string): Promise<SystemInfo> =>
-  inPanel ? unavailable() : (App.MonitorSystemInfo(serverID) as Promise<SystemInfo>)
+  inPanel
+    ? panelBinding('MonitorSystemInfo')
+    : (App.MonitorSystemInfo(serverID) as Promise<SystemInfo>)
 
 /** RAM and disk percents (50–99) and how many seconds over before notifying. */
 export const monitorSetThresholds = (

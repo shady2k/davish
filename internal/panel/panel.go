@@ -33,8 +33,10 @@ type panel struct {
 
 // Each factory mounts only the selected applet's binding surface.
 var modules = map[string]func(*panel, conn.TransportSource){
-	"monitor": mountMonitor,
-	"deploy":  mountDeploy,
+	"monitor":  mountMonitor,
+	"files":    mountFiles,
+	"deploy":   mountDeploy,
+	"snippets": func(*panel, conn.TransportSource) {}, // Renderer-only.
 	"ollama": func(p *panel, _ conn.TransportSource) {
 		p.unavailable = "ollama-dial"
 	},

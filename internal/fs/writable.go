@@ -4,6 +4,7 @@ import (
 	"context"
 	"path"
 
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -31,6 +32,13 @@ type Access struct {
 func (s *Service) Access(ctx context.Context, serverID, p string) (Access, error) {
 	if err := CheckPath(p); err != nil {
 		return Access{}, err
+	}
+	files, err := conn.FilesFor(s.conns, serverID)
+	if err == nil {
+		if versioned, ok := files.(conn.VersionedFileOps); ok {
+			writable, err := versioned.CheckWritable(ctx, p)
+			return Access{Writable: writable}, err
+		}
 	}
 	ok, err := s.writable(ctx, serverID, p)
 	if err != nil {

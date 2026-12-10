@@ -138,7 +138,8 @@ export const editorRequests = new EditorRequests()
 /** Opens path in serverID's Editor window, at line when given. */
 export function openFileInEditor(serverID: string, path: string, line?: number, asRoot?: boolean) {
   editorRequests.list.push({ serverID, path, line, asRoot })
-  wm.openOrFocus('editor', serverID, { title: t.apps.editor, size: EDITOR_SIZE })
+  if (import.meta.env.MODE !== 'panel')
+    wm.openOrFocus('editor', serverID, { title: t.apps.editor, size: EDITOR_SIZE })
 }
 
 export interface LogsRequest {

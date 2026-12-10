@@ -39,7 +39,7 @@ and applies them without reloading the applet.
 
 Both peers speak `davish-panel-v4`. The [frame schema](panel-bridge.schema.json)
 defines the closed request, response and event shapes. Write one UTF-8 JSON
-object per line, with each line including its newline smaller than 2 MiB.
+object per line, with each line including its newline smaller than 4 MiB.
 
 Authenticate before using the bootstrap URL. The launcher verifies the child's
 version and consumes the token in `hello`. Its reply confirms the version and
@@ -49,8 +49,8 @@ the launcher when it creates the socket.
 
 Finite requests carry a request ID and a typed operation. Davish accepts only
 the matching result or operation error. The launcher owns approval and
-execution, including their deadline. For a Services action or removal, the
-launcher must return cancellation when approval expires, reject confirmation
+execution, including their deadline. For a Services action or a file mutation,
+the launcher must return cancellation when approval expires, reject confirmation
 after expiry and keep serving the frame. Davish waits for this result and
 holds the finite request slot while the action is pending. Refresh can send a
 new request after the action finishes or is cancelled. Short reads have an

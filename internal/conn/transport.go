@@ -59,6 +59,15 @@ type FileOps interface {
 type FileVersion struct {
 	ModTime int64
 	Size    int64
+	// Content is an opaque host-issued version of the bytes observed.
+	Content string
+}
+
+// VersionedFileOps commits against the provider that returned the content
+// version. An empty expected version requires an absent destination.
+type VersionedFileOps interface {
+	Commit(ctx context.Context, path string, data []byte, expected string, backup bool) (info FileInfo, backupPath string, err error)
+	CheckWritable(context.Context, string) (bool, error)
 }
 
 // FileInfo describes the path without exposing the transport client.
@@ -87,8 +96,10 @@ type ReadOptions struct {
 // FilesFor returns the selected host's file capability.
 func FilesFor(source TransportSource, id string) (FileOps, error) {
 	if source != nil {
-		if ops := source.Transport(id).SFTP(); ops != nil {
-			return ops, nil
+		if transport := source.Transport(id); transport != nil {
+			if ops := transport.SFTP(); ops != nil {
+				return ops, nil
+			}
 		}
 	}
 	return nil, ErrUnsupported

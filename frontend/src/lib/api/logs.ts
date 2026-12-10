@@ -1,5 +1,10 @@
 // Typed wrappers for the log bindings (internal/app/logs.go).
 import * as App from '../../../wailsjs/go/app/App'
+import { panelBindingWithSignal } from './panel'
+import { hasRuntime } from './runtime'
+
+const inPanel = import.meta.env.MODE === 'panel'
+export const hasLogHistory = inPanel || hasRuntime
 
 export type LogKind = 'journal' | 'file' | 'docker'
 
@@ -59,9 +64,14 @@ export const logsSearch = (
   src: LogSource,
   q: LogSearchQuery,
   token: string,
-): Promise<LogSearchResult> => App.LogsSearch(serverID, src, q, token)
+  signal?: AbortSignal,
+): Promise<LogSearchResult> =>
+  inPanel
+    ? panelBindingWithSignal('LogsSearch', signal, src, q)
+    : App.LogsSearch(serverID, src, q, token)
 
-export const logsCancelSearch = (token: string): Promise<void> => App.LogsCancelSearch(token)
+export const logsCancelSearch = (token: string): Promise<void> =>
+  inPanel ? Promise.resolve() : App.LogsCancelSearch(token)
 
 /** count (≤ 200) lines of a log file from 1-based line from. */
 export const logsAround = (
@@ -69,4 +79,8 @@ export const logsAround = (
   file: string,
   from: number,
   count: number,
-): Promise<LogPage> => App.LogsAround(serverID, file, from, count)
+  signal?: AbortSignal,
+): Promise<LogPage> =>
+  inPanel
+    ? panelBindingWithSignal('LogsAround', signal, { path: file, from, count })
+    : App.LogsAround(serverID, file, from, count)

@@ -2,7 +2,8 @@
   import { untrack } from 'svelte'
 
   import { copyText } from '../../lib/api/clipboard'
-  import { t } from '../../lib/i18n'
+  import { lang, t } from '../../lib/i18n'
+  import { panelSessionSnippets, terminalActionUnavailable } from '../../lib/i18n/panel'
   import { servers } from '../../lib/stores/servers.svelte'
   import { snippets } from '../../lib/stores/snippets.svelte'
   import Empty from '../../lib/ui/Empty.svelte'
@@ -16,9 +17,10 @@
   import { ALIAS_PREFIX, aliasTakenBy, parseTags, tagsOn, validAlias } from './extras'
   import { looksSecret, type Snippet, visibleOn } from './snippets'
 
-  let { win }: AppProps = $props()
+  let { win, embedded }: AppProps = $props()
 
   const s = t.snippets
+  const inPanel = import.meta.env.MODE === 'panel'
 
   let query = $state('')
   // The form: null while closed, '' for a new command, else the id edited.
@@ -32,6 +34,7 @@
   let tag = $state('')
   let removing = $state<string | null>(null)
   let copied = $state<string | null>(null)
+  let copyFailed = $state(false)
   let nameInput = $state<HTMLInputElement>()
 
   const server = $derived(servers.list.find((x) => x.id === win.serverID))
@@ -100,7 +103,8 @@
   }
 
   async function copy(x: Snippet) {
-    if (await copyText(x.command)) {
+    copyFailed = !(await copyText(x.command))
+    if (!copyFailed) {
       copied = x.id
       setTimeout(() => copied === x.id && (copied = null), 1500)
     }
@@ -166,7 +170,7 @@
         <legend>{s.scope}</legend>
         <label
           ><input type="radio" bind:group={shared} value={false} />
-          {s.thisServer(server?.name ?? win.serverID)}</label
+          {s.thisServer(embedded?.host ?? server?.name ?? win.serverID)}</label
         >
         <label><input type="radio" bind:group={shared} value={true} /> {s.everyServer}</label>
       </fieldset>
@@ -215,8 +219,8 @@
           </button>
           <button
             class="btn type"
-            disabled={!connected}
-            title={connected ? s.typeHint : s.offline}
+            disabled={inPanel || !connected}
+            title={inPanel ? terminalActionUnavailable[lang] : connected ? s.typeHint : s.offline}
             onclick={() => typeOwnCommand(win.serverID, x.command)}
           >
             <Icon name="terminal" size={13} strokeWidth={2.2} />{s.type}
@@ -226,15 +230,18 @@
     </ul>
   {/if}
 
+  {#if inPanel && copyFailed}<p role="status">{t.connError.copyFailed}</p>{/if}
   <p class="footer">
-    <span>{connected ? s.typeHint : s.offline}</span>
-    <button
-      class="link"
-      onclick={() => {
-        ui.settingsPane = 'terminal'
-        openApp('settings')
-      }}>{s.aliasSettings}</button
-    >
+    <span>{inPanel ? panelSessionSnippets[lang] : connected ? s.typeHint : s.offline}</span>
+    {#if !inPanel}
+      <button
+        class="link"
+        onclick={() => {
+          ui.settingsPane = 'terminal'
+          openApp('settings')
+        }}>{s.aliasSettings}</button
+      >
+    {/if}
   </p>
 </div>
 

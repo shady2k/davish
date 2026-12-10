@@ -1,11 +1,20 @@
 // The embedded document calls only the bindings mounted for its own module.
 // The launcher-selected host is captured by the Go binding, never an operand.
 export async function panelBinding<T>(name: string, ...args: unknown[]): Promise<T> {
+  return panelBindingWithSignal(name, undefined, ...args)
+}
+
+export async function panelBindingWithSignal<T>(
+  name: string,
+  signal: AbortSignal | undefined,
+  ...args: unknown[]
+): Promise<T> {
   const response = await fetch('./api/bindings/' + name, {
     method: 'POST',
     credentials: 'omit',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(args),
+    signal,
   })
   const body: unknown = await response.json()
   if (!response.ok) throw body

@@ -3,6 +3,7 @@
     label: string
     run: () => void
     disabled?: boolean
+    title?: string
     danger?: boolean
     /** The shortcut, shown in a column on the right (Ctrl+Shift+P). */
     keys?: string
@@ -75,7 +76,12 @@
     {#if a === null}
       <div class="divider"></div>
     {:else}
-      <button role="menuitem" class:danger={a.danger} disabled={a.disabled} onclick={() => run(a)}
+      <button
+        role="menuitem"
+        class:danger={a.danger}
+        title={a.title}
+        disabled={a.disabled}
+        onclick={() => run(a)}
         >{a.label}{#if a.keys}<kbd>{a.keys}</kbd>{/if}</button
       >
     {/if}

@@ -50,6 +50,84 @@
     },
     {
       "$ref": "#/$defs/streamOpenMonitor"
+    },
+    {
+      "$ref": "#/$defs/logsSearch"
+    },
+    {
+      "$ref": "#/$defs/logsAround"
+    },
+    {
+      "$ref": "#/$defs/monitorInfo"
+    },
+    {
+      "$ref": "#/$defs/monitorProcesses"
+    },
+    {
+      "$ref": "#/$defs/monitorGPUProcesses"
+    },
+    {
+      "$ref": "#/$defs/fileHomeRequest"
+    },
+    {
+      "$ref": "#/$defs/fileHomeResponse"
+    },
+    {
+      "$ref": "#/$defs/fileListRequest"
+    },
+    {
+      "$ref": "#/$defs/fileListResponse"
+    },
+    {
+      "$ref": "#/$defs/fileStatRequest"
+    },
+    {
+      "$ref": "#/$defs/fileStatResponse"
+    },
+    {
+      "$ref": "#/$defs/fileLstatRequest"
+    },
+    {
+      "$ref": "#/$defs/fileLstatResponse"
+    },
+    {
+      "$ref": "#/$defs/fileReadlinkRequest"
+    },
+    {
+      "$ref": "#/$defs/fileReadlinkResponse"
+    },
+    {
+      "$ref": "#/$defs/fileAccessRequest"
+    },
+    {
+      "$ref": "#/$defs/fileAccessResponse"
+    },
+    {
+      "$ref": "#/$defs/fileMkdirRequest"
+    },
+    {
+      "$ref": "#/$defs/fileMkdirResponse"
+    },
+    {
+      "$ref": "#/$defs/fileRenameRequest"
+    },
+    {
+      "$ref": "#/$defs/fileRenameResponse"
+    },
+    {
+      "$ref": "#/$defs/fileReadRequest"
+    },
+    {
+      "$ref": "#/$defs/fileReadResponse"
+    },
+    {
+      "$ref": "#/$defs/fileWriteRequest"
+    },
+    {
+      "$ref": "#/$defs/fileWriteResponse"
+    },
+    {
+      "$ref": "#/$defs/fileError"
     }
   ],
   "$defs": {
@@ -452,6 +530,721 @@
           "additionalProperties": false,
           "required": [],
           "properties": {}
+        }
+      }
+    },
+    "logsSearch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "action", "args"],
+      "properties": {
+        "op": {
+          "const": "exec"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "action": {
+          "const": "logs.search"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "target", "query", "matchCase"],
+          "properties": {
+            "kind": {
+              "enum": ["journal", "file", "docker"]
+            },
+            "target": {
+              "type": "string",
+              "maxLength": 4096,
+              "pattern": "^[^\\u0000\\r\\n]*$"
+            },
+            "query": {
+              "type": "string",
+              "maxLength": 4096,
+              "pattern": "^[^\\u0000\\r\\n]*$",
+              "minLength": 1
+            },
+            "matchCase": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "logsAround": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "action", "args"],
+      "properties": {
+        "op": {
+          "const": "exec"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "action": {
+          "const": "logs.around"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "from", "count"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "maxLength": 4096,
+              "pattern": "^[^\\u0000\\r\\n]*$",
+              "minLength": 1
+            },
+            "from": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483448
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        }
+      }
+    },
+    "monitorInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "action", "args"],
+      "properties": {
+        "op": {
+          "const": "exec"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "action": {
+          "const": "monitor.info"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        }
+      }
+    },
+    "monitorProcesses": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "action", "args"],
+      "properties": {
+        "op": {
+          "const": "exec"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "action": {
+          "const": "monitor.processes"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        }
+      }
+    },
+    "monitorGPUProcesses": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "action", "args"],
+      "properties": {
+        "op": {
+          "const": "exec"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "action": {
+          "const": "monitor.gpu-processes"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        }
+      }
+    },
+    "fileMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "mode", "uid", "gid", "size", "modTime"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^/[^\\u0000]*$"
+        },
+        "mode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "uid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "gid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "modTime": {
+          "type": "integer"
+        }
+      }
+    },
+    "fileContents": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "version", "data"],
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/fileMetadata"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "data": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "maxLength": 1398104
+        }
+      }
+    },
+    "fileSaved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "version", "backup"],
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/fileMetadata"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "backup": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^/[^\\u0000]*$"
+            },
+            {
+              "const": ""
+            }
+          ]
+        }
+      }
+    },
+    "fileHomeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "args"],
+      "properties": {
+        "op": {
+          "const": "file.home"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        }
+      }
+    },
+    "fileHomeResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "value"],
+      "properties": {
+        "op": {
+          "const": "file.home"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^/[^\\u0000]*$"
+        }
+      }
+    },
+    "fileListRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "args"],
+      "properties": {
+        "op": {
+          "const": "file.list"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^/[^\\u0000]*$"
+            }
+          }
+        }
+      }
+    },
+    "fileListResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "value"],
+      "properties": {
+        "op": {
+          "const": "file.list"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "value": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fileMetadata"
+          }
+        }
+      }
+    },
+    "fileStatRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "args"],
+      "properties": {
+        "op": {
+          "const": "file.stat"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^/[^\\u0000]*$"
+            }
+          }
+        }
+      }
+    },
+    "fileStatResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "value"],
+      "properties": {
+        "op": {
+          "const": "file.stat"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "value": {
+          "$ref": "#/$defs/fileMetadata"
+        }
+      }
+    },
+    "fileLstatRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "args"],
+      "properties": {
+        "op": {
+          "const": "file.lstat"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^/[^\\u0000]*$"
+            }
+          }
+        }
+      }
+    },
+    "fileLstatResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "value"],
+      "properties": {
+        "op": {
+          "const": "file.lstat"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "value": {
+          "$ref": "#/$defs/fileMetadata"
+        }
+      }
+    },
+    "fileReadlinkRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "args"],
+      "properties": {
+        "op": {
+          "const": "file.readlink"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^/[^\\u0000]*$"
+            }
+          }
+        }
+      }
+    },
+    "fileReadlinkResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "value"],
+      "properties": {
+        "op": {
+          "const": "file.readlink"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+    "fileAccessRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "args"],
+      "properties": {
+        "op": {
+          "const": "file.access"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^/[^\\u0000]*$"
+            }
+          }
+        }
+      }
+    },
+    "fileAccessResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "value"],
+      "properties": {
+        "op": {
+          "const": "file.access"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "value": {
+          "type": "boolean"
+        }
+      }
+    },
+    "fileMkdirRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "args"],
+      "properties": {
+        "op": {
+          "const": "file.mkdir"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^/[^\\u0000]*$"
+            }
+          }
+        }
+      }
+    },
+    "fileMkdirResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "value"],
+      "properties": {
+        "op": {
+          "const": "file.mkdir"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "value": {
+          "const": true
+        }
+      }
+    },
+    "fileRenameRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "args"],
+      "properties": {
+        "op": {
+          "const": "file.rename"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "to"],
+          "properties": {
+            "from": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^/[^\\u0000]*$"
+            },
+            "to": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^/[^\\u0000]*$"
+            }
+          }
+        }
+      }
+    },
+    "fileRenameResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "value"],
+      "properties": {
+        "op": {
+          "const": "file.rename"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "value": {
+          "const": true
+        }
+      }
+    },
+    "fileReadRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "args"],
+      "properties": {
+        "op": {
+          "const": "file.read"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "offset", "length"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^/[^\\u0000]*$"
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "length": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            }
+          }
+        }
+      }
+    },
+    "fileReadResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "value"],
+      "properties": {
+        "op": {
+          "const": "file.read"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "value": {
+          "$ref": "#/$defs/fileContents"
+        }
+      }
+    },
+    "fileWriteRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "args"],
+      "properties": {
+        "op": {
+          "const": "file.write"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "data", "expect", "backup"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^/[^\\u0000]*$"
+            },
+            "data": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "maxLength": 1398104
+            },
+            "expect": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 256,
+              "description": "Empty requires that the path does not exist. Otherwise this is the opaque content version from file.read/file.write."
+            },
+            "backup": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "fileWriteResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "value"],
+      "properties": {
+        "op": {
+          "const": "file.write"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "value": {
+          "$ref": "#/$defs/fileSaved"
+        }
+      }
+    },
+    "fileError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id", "error"],
+      "properties": {
+        "op": {
+          "enum": [
+            "file.home",
+            "file.list",
+            "file.stat",
+            "file.lstat",
+            "file.readlink",
+            "file.access",
+            "file.mkdir",
+            "file.rename",
+            "file.read",
+            "file.write"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        },
+        "error": {
+          "enum": [
+            "helper_unavailable",
+            "utility_unavailable",
+            "unsupported_operation",
+            "policy_denied",
+            "version_conflict",
+            "cancelled",
+            "disconnected",
+            "not_found",
+            "operation_failed",
+            "limit_exceeded",
+            "output_truncated"
+          ]
         }
       }
     }

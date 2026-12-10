@@ -54,6 +54,7 @@ type Entry struct {
 	ModTime int64  `json:"modTime"`
 	UID     uint32 `json:"uid"`
 	GID     uint32 `json:"gid"`
+	Version string `json:"version,omitempty"`
 }
 
 // File is a file's content with the stat it was read with, so a later write
@@ -226,7 +227,18 @@ func (s *Service) Create(ctx context.Context, serverID, p string) error {
 	if err := CheckPath(p); err != nil {
 		return err
 	}
-	sc, err := s.filesystem(ctx, serverID)
+	files, err := conn.FilesFor(s.conns, serverID)
+	if err != nil {
+		return err
+	}
+	if versioned, ok := files.(conn.VersionedFileOps); ok {
+		_, _, err := versioned.Commit(ctx, p, []byte{}, "", false)
+		if err != nil {
+			return mapErr("create", err)
+		}
+		return nil
+	}
+	sc, err := conn.OpenFilesystem(ctx, files)
 	if err != nil {
 		return err
 	}

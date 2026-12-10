@@ -1,7 +1,12 @@
 // Typed wrappers for the file bindings (internal/app/files.go).
 import * as App from '../../../wailsjs/go/app/App'
 
+import { panelBinding } from './panel'
+import { hasRuntime } from './runtime'
 import { decodeBase64, encodeBase64 } from './base64'
+
+const inPanel = import.meta.env.MODE === 'panel'
+export const hasFilesBackend = inPanel || hasRuntime
 
 export type EntryKind = 'file' | 'dir' | 'link' | 'other'
 
@@ -22,6 +27,7 @@ export interface Entry {
   modTime: number
   uid: number
   gid: number
+  version?: string
 }
 
 export interface RemovePlan extends Entry {
@@ -43,10 +49,11 @@ interface RawFile extends Entry {
   data: string
 }
 
-export const filesHome = (serverID: string): Promise<string> => App.FilesHome(serverID)
+export const filesHome = (serverID: string): Promise<string> =>
+  inPanel ? panelBinding('FilesHome') : App.FilesHome(serverID)
 
 export const filesList = (serverID: string, dir: string): Promise<Entry[]> =>
-  App.FilesList(serverID, dir) as Promise<Entry[]>
+  inPanel ? panelBinding('FilesList', dir) : (App.FilesList(serverID, dir) as Promise<Entry[]>)
 
 /** What a read as root runs, with sudo, for the confirmation (issue #177). */
 export interface RootReadPlan {
@@ -70,10 +77,12 @@ export async function filesReadAsRoot(serverID: string, path: string): Promise<F
 }
 
 export const filesStat = (serverID: string, path: string): Promise<Entry> =>
-  App.FilesStat(serverID, path) as Promise<Entry>
+  inPanel ? panelBinding('FilesStat', path) : (App.FilesStat(serverID, path) as Promise<Entry>)
 
 export async function filesRead(serverID: string, path: string): Promise<FileContent> {
-  const raw = (await App.FilesRead(serverID, path)) as unknown as RawFile
+  const raw = inPanel
+    ? await panelBinding<RawFile>('FilesRead', path)
+    : ((await App.FilesRead(serverID, path)) as unknown as RawFile)
   return { ...raw, data: decodeBase64(raw.data) }
 }
 
@@ -82,15 +91,15 @@ export const filesWrite = (serverID: string, path: string, data: Uint8Array): Pr
   App.FilesWrite(serverID, path, encodeBase64(data) as unknown as number[]) as Promise<Entry>
 
 export const filesMkdir = (serverID: string, path: string): Promise<void> =>
-  App.FilesMkdir(serverID, path)
+  inPanel ? panelBinding('FilesMkdir', path) : App.FilesMkdir(serverID, path)
 
 /** Makes an empty file; fails with FS_EXISTS rather than replacing one. */
 export const filesCreate = (serverID: string, path: string): Promise<void> =>
-  App.FilesCreate(serverID, path)
+  inPanel ? panelBinding('FilesCreate', path) : App.FilesCreate(serverID, path)
 
 /** Fails with FS_EXISTS rather than replacing `to`. */
 export const filesRename = (serverID: string, from: string, to: string): Promise<void> =>
-  App.FilesRename(serverID, from, to)
+  inPanel ? panelBinding('FilesRename', from, to) : App.FilesRename(serverID, from, to)
 
 export const filesPlanRemove = (serverID: string, path: string): Promise<RemovePlan> =>
   App.FilesPlanRemove(serverID, path) as Promise<RemovePlan>
@@ -142,16 +151,23 @@ export const filesSave = (
   opts: {
     backup: boolean
     /** The file as it was opened; saving fails with FS_CHANGED if the server copy differs. */
-    expect?: { modTime: number; size: number }
+    expect?: { modTime: number; size: number; version?: string }
   },
 ): Promise<SaveResult> =>
-  App.FilesSave(
-    serverID,
-    path,
-    encodeBase64(data) as unknown as number[],
-    // Plain data is what crosses the bridge; the generated class only adds helpers.
-    opts as Parameters<typeof App.FilesSave>[3],
-  ) as Promise<SaveResult>
+  inPanel
+    ? panelBinding('FilesSave', {
+        path,
+        data: encodeBase64(data),
+        version: opts.expect?.version ?? '',
+        backup: opts.backup,
+      })
+    : (App.FilesSave(
+        serverID,
+        path,
+        encodeBase64(data) as unknown as number[],
+        // Plain data is what crosses the bridge; the generated class only adds helpers.
+        opts as Parameters<typeof App.FilesSave>[3],
+      ) as Promise<SaveResult>)
 
 export type SaveOpts = Parameters<typeof filesSave>[3]
 
@@ -197,7 +213,7 @@ export interface Access {
 }
 
 export const filesAccess = (serverID: string, path: string): Promise<Access> =>
-  App.FilesAccess(serverID, path)
+  inPanel ? panelBinding('FilesAccess', path) : App.FilesAccess(serverID, path)
 
 export type SearchMode = 'name' | 'content'
 

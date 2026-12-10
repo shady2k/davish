@@ -77,3 +77,32 @@ func OpenStream(ctx context.Context, source TransportSource, id string, action S
 	}
 	return nil, ErrUnsupported
 }
+
+// LogsSearch requests bounded results for a literal history query.
+type LogsSearch struct {
+	Kind      string `json:"kind"`
+	Target    string `json:"target"`
+	Query     string `json:"query"`
+	MatchCase bool   `json:"matchCase"`
+}
+
+// LogsAround requests a page of lines from a file log.
+type LogsAround struct {
+	Path  string `json:"path"`
+	From  int    `json:"from"`
+	Count int    `json:"count"`
+}
+
+// MonitorReport selects one finite host report.
+type MonitorReport string
+
+// Reports used by the Monitor applet.
+const (
+	MonitorInfo         MonitorReport = "monitor.info"
+	MonitorProcesses    MonitorReport = "monitor.processes"
+	MonitorGPUProcesses MonitorReport = "monitor.gpu-processes"
+)
+
+func (LogsSearch) execAction()    {}
+func (LogsAround) execAction()    {}
+func (MonitorReport) execAction() {}

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"davish/internal/apperr"
@@ -20,6 +19,7 @@ type followArgs struct {
 
 func mountLogs(p *panel, source conn.TransportSource) {
 	service := logs.NewWithTransport(source)
+	p.bindings = historyBindings(source, panelHostID)
 	p.streams = map[string]http.HandlerFunc{
 		"LogsFollow": func(w http.ResponseWriter, r *http.Request) {
 			followLogs(w, r, service, panelHostID)
@@ -31,7 +31,7 @@ func followLogs(w http.ResponseWriter, r *http.Request, service *logs.Service, h
 	var args followArgs
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
 	if err != nil || !decodeFrame(body, &args, "kind", "target", "asRoot") ||
-		len(args.Target) > 4096 || strings.ContainsAny(args.Target, "\x00\r\n") {
+		!validLogTarget(args.Target) {
 		writeJSON(w, http.StatusBadRequest, apperr.New(apperr.InvalidInput, "invalid log source"))
 		return
 	}

@@ -11,6 +11,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/docker"
 	"davish/internal/shellx"
 	"davish/internal/svc"
@@ -70,7 +71,8 @@ type Around struct {
 
 // Searcher searches a source's history with one-shot commands.
 type Searcher struct {
-	run Runner
+	run       Runner
+	transport conn.TransportSource
 
 	mu sync.Mutex
 	// searches holds the cancel of each running search by its token.
@@ -82,9 +84,24 @@ func NewSearcher(run Runner) *Searcher {
 	return &Searcher{run: run, searches: map[string]context.CancelFunc{}}
 }
 
+// NewSearcherWithTransport uses typed calls for launcher-owned history.
+func NewSearcherWithTransport(source conn.TransportSource) *Searcher {
+	return &Searcher{transport: source, searches: map[string]context.CancelFunc{}}
+}
+
+func (s *Searcher) readHistory(ctx context.Context, id string, action conn.ExecAction) (conn.ExecResult, error) {
+	if transport := s.transport.Transport(id); transport != nil {
+		return transport.Exec(ctx, conn.ExecRequest{Action: action})
+	}
+	return conn.ExecResult{}, conn.ErrUnsupported
+}
+
 // Search returns the latest lines of src that contain q.Query. token
 // names it for Cancel.
 func (s *Searcher) Search(ctx context.Context, serverID string, src Source, q SearchQuery, token string) (SearchResult, error) {
+	if s.transport != nil {
+		return s.searchBound(ctx, serverID, src, q)
+	}
 	line, err := searchLine(src, q, false)
 	if err != nil {
 		return SearchResult{}, err
@@ -104,13 +121,33 @@ func (s *Searcher) Search(ctx context.Context, serverID string, src Source, q Se
 			return SearchResult{}, err
 		}
 	}
-	out := parseSearch(src.Kind, res.Stdout)
-	out.Command = line
-	exit := exitOf(res.Stderr)
+	return searchResult(src.Kind, res.Stdout, res.Stderr, exitOf(res.Stderr), line)
+}
+
+func (s *Searcher) searchBound(ctx context.Context, serverID string, src Source, q SearchQuery) (SearchResult, error) {
+	q.Query = strings.TrimSpace(q.Query)
+	if err := checkQuery(q.Query); err != nil {
+		return SearchResult{}, err
+	}
+	if _, err := Command(src); err != nil {
+		return SearchResult{}, err
+	}
+	res, err := s.readHistory(ctx, serverID, conn.LogsSearch{
+		Kind: src.Kind, Target: src.Target, Query: q.Query, MatchCase: q.MatchCase,
+	})
+	if err != nil {
+		return SearchResult{}, err
+	}
+	return searchResult(src.Kind, res.Stdout, res.Stderr, res.Exit, "")
+}
+
+func searchResult(kind string, stdout, stderr []byte, exit int, command string) (SearchResult, error) {
+	out := parseSearch(kind, stdout)
+	out.Command = command
 	out.TimedOut = exit == 124
-	out.Restricted = src.Kind == KindJournal && journalRestricted(res.Stderr)
+	out.Restricted = kind == KindJournal && journalRestricted(stderr)
 	if len(out.Lines) == 0 && exit != 0 && exit != 1 && exit != 124 {
-		return SearchResult{}, failure(res.Stderr)
+		return SearchResult{}, failure(stderr)
 	}
 	return out, nil
 }
@@ -141,11 +178,20 @@ func (s *Searcher) track(token string, cancel context.CancelFunc) func() {
 
 // Around returns up to count lines of file starting at line from (1-based).
 func (s *Searcher) Around(ctx context.Context, serverID, file string, from, count int) (Around, error) {
-	line, err := aroundLine(file, from, count)
-	if err != nil {
-		return Around{}, err
+	var res conn.ExecResult
+	var err error
+	if s.transport != nil {
+		if err := checkPage(file, from, count); err != nil {
+			return Around{}, err
+		}
+		res, err = s.readHistory(ctx, serverID, conn.LogsAround{Path: file, From: from, Count: count})
+	} else {
+		line, planErr := aroundLine(file, from, count)
+		if planErr != nil {
+			return Around{}, planErr
+		}
+		res, err = s.run.RunLine(ctx, serverID, "logs", line)
 	}
-	res, err := s.run.RunLine(ctx, serverID, "logs", line)
 	if err != nil {
 		return Around{}, err
 	}
@@ -165,8 +211,8 @@ func (s *Searcher) Around(ctx context.Context, serverID, file string, from, coun
 // tail. viaGrep filters the journal with grep instead of journalctl -g.
 func searchLine(src Source, q SearchQuery, viaGrep bool) (string, error) {
 	query := strings.TrimSpace(q.Query)
-	if query == "" || strings.ContainsAny(query, "\x00\n\r") {
-		return "", apperr.New(apperr.InvalidInput, "search text must be one non-empty line")
+	if err := checkQuery(query); err != nil {
+		return "", err
 	}
 	secs := strconv.Itoa(int(searchTimeout / time.Second))
 	grep := func(extra ...string) shellx.Command {
@@ -223,16 +269,30 @@ func wrap(cmd string) string {
 // aroundLine prints lines from..from+count-1 of file and stops reading
 // there, so a page near the start of a huge file is quick.
 func aroundLine(file string, from, count int) (string, error) {
-	if err := checkFile(file); err != nil {
+	if err := checkPage(file, from, count); err != nil {
 		return "", err
-	}
-	if from < 1 || count < 1 || count > AroundLimit {
-		return "", apperr.New(apperr.InvalidInput, "line range out of bounds")
 	}
 	last := strconv.Itoa(from + count - 1)
 	script := strconv.Itoa(from) + "," + last + "p;" + last + "q"
 	return shellx.Cmd("sed", "-n", "-e", script, "--", file).String() + " | " +
 		shellx.Cmd("cut", "-b", "1-"+strconv.Itoa(maxLineBytes)).String(), nil
+}
+
+func checkQuery(query string) error {
+	if query == "" || strings.ContainsAny(query, "\x00\n\r") {
+		return apperr.New(apperr.InvalidInput, "search text must be one non-empty line")
+	}
+	return nil
+}
+
+func checkPage(file string, from, count int) error {
+	if err := checkFile(file); err != nil {
+		return err
+	}
+	if from < 1 || count < 1 || count > AroundLimit || from+count-1 < from {
+		return apperr.New(apperr.InvalidInput, "line range out of bounds")
+	}
+	return nil
 }
 
 func checkFile(p string) error {

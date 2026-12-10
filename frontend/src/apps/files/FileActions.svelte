@@ -8,7 +8,13 @@
     filesCompress,
     filesPlanCompress,
   } from '../../lib/api/files'
-  import { t } from '../../lib/i18n'
+  import { lang, t } from '../../lib/i18n'
+  import {
+    panelFilesUnavailable,
+    panelSudoUnavailable,
+    panelTransferUnavailable,
+    terminalActionUnavailable,
+  } from '../../lib/i18n/panel'
   import { addShortcut, onSurface } from '../../lib/shell/shortcutActions'
   import { notifications } from '../../lib/stores/notifications.svelte'
   import Icon from '../../lib/ui/Icon.svelte'
@@ -73,6 +79,32 @@
     ondownload,
   }: Props = $props()
 
+  const inPanel = import.meta.env.MODE === 'panel'
+
+  function blocked(id: MenuId) {
+    if (!inPanel) return undefined
+    switch (id) {
+      case 'terminal':
+        return terminalActionUnavailable[lang]
+      case 'sudoOpen':
+        return panelSudoUnavailable[lang]
+      case 'download':
+        return panelTransferUnavailable[lang]
+      case 'delete':
+      case 'compress':
+      case 'desktop':
+      case 'database':
+        return panelFilesUnavailable[lang]
+      default:
+        return undefined
+    }
+  }
+
+  function offer(id: MenuId, action: Action): Action {
+    const reason = blocked(id)
+    return reason ? { ...action, disabled: true, title: reason } : action
+  }
+
   let dialog = $state<{ kind: 'rename' | 'delete' | 'compress'; entry: Entry } | null>(null)
   let menu = $state<{
     entry: Entry
@@ -87,13 +119,15 @@
 
   const items = $derived<RadialItem[]>(
     menu
-      ? petalsFor(menu.entry).map((id) => ({
-          id,
-          label: t.files.actions[id],
-          icon: ACTIONS[id].icon,
-          children:
-            id === 'compress' ? FORMATS.map((f) => ({ id: f.id, label: f.label })) : undefined,
-        }))
+      ? petalsFor(menu.entry)
+          .filter((id) => !blocked(id))
+          .map((id) => ({
+            id,
+            label: t.files.actions[id],
+            icon: ACTIONS[id].icon,
+            children:
+              id === 'compress' ? FORMATS.map((f) => ({ id: f.id, label: f.label })) : undefined,
+          }))
       : [],
   )
 
@@ -177,11 +211,11 @@
     const { entry, folder } = context
     if (folder)
       return folderMenu(folder.serverID === serverID).map((id) =>
-        id === null ? null : folderAction(id, folder),
+        id === null ? null : offer(id, folderAction(id, folder)),
       )
     return entry
-      ? menuFor(entry).map((id) => (id === null ? null : menuAction(id, entry)))
-      : blankMenu().map((id) => (id === null ? null : blankAction(id)))
+      ? menuFor(entry).map((id) => (id === null ? null : offer(id, menuAction(id, entry))))
+      : blankMenu().map((id) => (id === null ? null : offer(id, blankAction(id))))
   })
 
   /** Follows a drag from the file list (FileList's ondrag). */
@@ -234,7 +268,7 @@
     }
     if (menu.away) {
       menu = null
-      if (onSurface(x, y)) void pin(entry.path, { x, y })
+      if (!inPanel && onSurface(x, y)) void pin(entry.path, { x, y })
       return
     }
     // Released: run what is under the pointer; the center or nothing cancels.
@@ -268,6 +302,11 @@
    * open their confirmation dialog first.
    */
   export function act(id: ActionId, entry: Entry | null, format?: ArchiveFormat) {
+    const reason = blocked(id)
+    if (reason) {
+      onflash(reason)
+      return
+    }
     if (id === 'editor') {
       if (entry && !entry.dir) openFileInEditor(serverID, entry.path)
       return

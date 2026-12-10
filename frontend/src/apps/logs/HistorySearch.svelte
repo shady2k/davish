@@ -10,11 +10,11 @@
     type LogPage,
     type LogSearchResult,
     type LogSource,
+    hasLogHistory,
     logsAround,
     logsCancelSearch,
     logsSearch,
   } from '../../lib/api/logs'
-  import { hasRuntime } from '../../lib/api/runtime'
   import { t } from '../../lib/i18n'
   import Empty from '../../lib/ui/Empty.svelte'
   import Icon from '../../lib/ui/Icon.svelte'
@@ -41,6 +41,8 @@
   let result = $state.raw<LogSearchResult | null>(null)
   let error = $state('')
   let token = ''
+  let search: AbortController | undefined
+  let reading: AbortController | undefined
   /** The page of the file being read around a hit. */
   let page = $state.raw<(LogPage & { from: number; target: number }) | null>(null)
   let pageError = $state('')
@@ -55,20 +57,26 @@
     page = null
     const mine = searchToken()
     token = mine
+    search = new AbortController()
     try {
-      const r = hasRuntime
-        ? await logsSearch(serverID, source, { query, matchCase }, mine)
+      const r = hasLogHistory
+        ? await logsSearch(serverID, source, { query, matchCase }, mine, search.signal)
         : mockLogSearch(demoLines, query, matchCase)
       if (token === mine) result = r
     } catch (e) {
       if (token === mine) error = toUserError(e).message
     } finally {
-      if (token === mine) token = ''
+      if (token === mine) {
+        token = ''
+        search = undefined
+      }
     }
   }
 
   function cancel() {
-    if (token && hasRuntime) void logsCancelSearch(token)
+    search?.abort()
+    reading?.abort()
+    if (token && hasLogHistory) void logsCancelSearch(token)
     token = ''
   }
 
@@ -86,17 +94,23 @@
   })
 
   async function read(from: number, target: number) {
+    reading?.abort()
+    const request = new AbortController()
+    reading = request
     paging = true
     pageError = ''
     try {
-      const p = hasRuntime
-        ? await logsAround(serverID, source.target, from, PAGE)
+      const p = hasLogHistory
+        ? await logsAround(serverID, source.target, from, PAGE, request.signal)
         : mockAround(demoLines, from, PAGE)
-      page = { ...p, from, target }
+      if (!request.signal.aborted) page = { ...p, from, target }
     } catch (e) {
-      pageError = toUserError(e).message
+      if (!request.signal.aborted) pageError = toUserError(e).message
     } finally {
-      paging = false
+      if (reading === request) {
+        reading = undefined
+        paging = false
+      }
     }
   }
 

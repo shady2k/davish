@@ -35,6 +35,7 @@ export type AppId =
 export interface EmbeddedHost {
   host: string
   systemdUnavailable: string
+  closeEditor?: () => void
 }
 
 export interface AppProps {

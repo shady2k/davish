@@ -4,6 +4,7 @@
   import { toUserError } from '../../lib/api/errors'
   import {
     type Access,
+    hasFilesBackend,
     type FileContent,
     filesAccess,
     filesPlanReadAsRoot,
@@ -17,9 +18,9 @@
     type SaveOpts,
     type SaveResult,
   } from '../../lib/api/files'
-  import { hasRuntime } from '../../lib/api/runtime'
-  import { t } from '../../lib/i18n'
-  import { useCommands } from '../../lib/keys/handlers.svelte'
+  import { lang, t } from '../../lib/i18n'
+  import { panelSudoUnavailable } from '../../lib/i18n/panel'
+  import { attachCommands, useCommands } from '../../lib/keys/handlers.svelte'
   import { servers } from '../../lib/stores/servers.svelte'
   import ConfirmCommand from '../../lib/ui/ConfirmCommand.svelte'
   import Dialog from '../../lib/ui/Dialog.svelte'
@@ -38,7 +39,8 @@
   import { savesAsRoot, sudoOpen } from './root'
   import { backupFor } from './save'
 
-  let { win }: AppProps = $props()
+  let { win, embedded }: AppProps = $props()
+  const inPanel = import.meta.env.MODE === 'panel'
 
   interface Tab {
     id: number
@@ -144,7 +146,7 @@
     if (!tab) return
     tab.state = 'loading'
     try {
-      const [text, access] = hasRuntime
+      const [text, access] = hasFilesBackend
         ? await Promise.all([readText(tab), filesAccess(win.serverID, tab.path)])
         : [mockRead(tab.path), mockAccess(tab.path)]
       tab.access = access
@@ -223,7 +225,7 @@
   async function save(tab: Tab, overwrite = false): Promise<boolean> {
     const view = views[tab.id]
     if (tab.state !== 'ready' || !view || tab.saving || readOnly(tab)) return false
-    if (!hasRuntime) {
+    if (!hasFilesBackend) {
       tab.dirty = false
       tab.notice = { text: t.editor.saved }
       return true
@@ -233,7 +235,13 @@
     try {
       const data = new TextEncoder().encode(view.getText())
       const expect =
-        overwrite || !tab.file ? undefined : { modTime: tab.file.modTime, size: tab.file.size }
+        overwrite || !tab.file
+          ? undefined
+          : {
+              modTime: tab.file.modTime,
+              size: tab.file.size,
+              version: tab.file.version,
+            }
       const opts: SaveOpts = { backup: backupFor(tab.path, settings.editorBackup), expect }
       const res = tab.asRoot
         ? await saveAsRoot(tab, data, opts)
@@ -300,14 +308,16 @@
   }
 
   // Closing the window with unsaved tabs asks first, like a desktop editor.
-  $effect(() =>
-    wm.guardClose(win.id, () => {
-      const dirty = tabs.filter((x) => x.dirty).map((x) => x.id)
-      if (dirty.length === 0) return true
-      closing = { ids: dirty, window: true }
-      return false
-    }),
-  )
+  function canClose() {
+    const dirty = tabs.filter((x) => x.dirty).map((x) => x.id)
+    if (dirty.length === 0) return true
+    closing = { ids: dirty, window: true }
+    return false
+  }
+
+  $effect(() => {
+    if (!inPanel) return wm.guardClose(win.id, canClose)
+  })
 
   async function resolveClosing(choice: 'save' | 'discard' | 'cancel') {
     const c = closing
@@ -323,8 +333,10 @@
         }
       }
     }
-    if (c.window) wm.close(win.id, { force: true })
-    else for (const id of c.ids) closeTab(id)
+    if (c.window) {
+      if (embedded?.closeEditor) embedded.closeEditor()
+      else wm.close(win.id, { force: true })
+    } else for (const id of c.ids) closeTab(id)
   }
 
   async function resolveChanged(choice: 'overwrite' | 'reload' | 'cancel') {
@@ -354,9 +366,14 @@
     run: () => active && run(active),
     when: () => active !== undefined,
   })
-  useCommands({
+  const editorCommands = {
     'editor.save': onActive((tab) => void save(tab)),
     'editor.find': onActive((tab) => views[tab.id]?.find()),
+  }
+  useCommands(editorCommands)
+  let editorBody = $state<HTMLDivElement>()
+  $effect(() => {
+    if (inPanel && editorBody) return attachCommands(editorBody, editorCommands)
   })
 
   // Files asked for before this window existed, then any asked for later.
@@ -370,6 +387,11 @@
 </script>
 
 <TitleBar>
+  {#if embedded?.closeEditor}
+    <button class="btn" onclick={() => canClose() && embedded?.closeEditor?.()}>
+      {t.apps.files}
+    </button>
+  {/if}
   <div class="tabs" role="tablist" aria-label={t.editor.tabs}>
     {#each tabs as tab (tab.id)}
       <div class="tab" class:active={tab.id === activeId}>
@@ -393,9 +415,18 @@
     {/each}
   </div>
   <span class="spacer"></span>
+  {#if inPanel}
+    <button
+      class="btn"
+      disabled={!active?.dirty || active.saving || readOnly(active)}
+      onclick={() => active && void save(active)}
+    >
+      {t.editor.save}
+    </button>
+  {/if}
 </TitleBar>
 
-<div class="body">
+<div class="body" bind:this={editorBody} data-panel-editor={inPanel ? '' : undefined}>
   {#if tabs.length === 0}
     <Empty icon="editor" title={t.editor.empty} hint={t.editor.emptyHint} />
   {/if}
@@ -408,8 +439,11 @@
           <Empty icon="warning" title={tab.error ?? ''} />
           <button class="btn" onclick={() => void load(tab.id)}>{t.editor.retry}</button>
           {#if tab.denied}
-            <button class="btn" onclick={() => void askRootRead(tab.id)}
-              >{t.files.openWithSudo}</button
+            <button
+              class="btn"
+              disabled={inPanel}
+              title={inPanel ? panelSudoUnavailable[lang] : undefined}
+              onclick={() => void askRootRead(tab.id)}>{t.files.openWithSudo}</button
             >
           {/if}
         </div>
@@ -418,9 +452,17 @@
           <div class="readonly" role="note">
             <Icon name="lock" size={14} strokeWidth={2.2} />
             <span>{t.editor.readOnlyBody}</span>
-            <button class="btn" onclick={() => (tab.asRoot = true)}>{t.editor.editAsRoot}</button>
-            <button class="btn" title={t.editor.sudoHint} onclick={() => editWithSudo(tab)}
-              >{t.editor.sudo}</button
+            <button
+              class="btn"
+              disabled={inPanel}
+              title={inPanel ? panelSudoUnavailable[lang] : undefined}
+              onclick={() => (tab.asRoot = true)}>{t.editor.editAsRoot}</button
+            >
+            <button
+              class="btn"
+              disabled={inPanel}
+              title={inPanel ? panelSudoUnavailable[lang] : t.editor.sudoHint}
+              onclick={() => editWithSudo(tab)}>{t.editor.sudo}</button
             >
           </div>
         {:else if tab.asRoot}
@@ -510,9 +552,11 @@
     <button type="button" class="btn" autofocus onclick={() => void resolveChanged('cancel')}
       >{t.editor.cancel}</button
     >
-    <button type="button" class="btn btn-danger" onclick={() => void resolveChanged('overwrite')}
-      >{t.editor.overwrite}</button
-    >
+    {#if !inPanel}
+      <button type="button" class="btn btn-danger" onclick={() => void resolveChanged('overwrite')}
+        >{t.editor.overwrite}</button
+      >
+    {/if}
   {/snippet}
 </Dialog>
 

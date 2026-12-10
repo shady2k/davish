@@ -5,6 +5,7 @@
   import { toUserError } from '../../lib/api/errors'
   import {
     type Entry,
+    hasFilesBackend,
     filesCancelSearch,
     filesHome,
     filesList,
@@ -32,7 +33,12 @@
     type UploadRequest,
   } from '../../lib/api/transfer'
   import { formatPct } from '../../lib/format'
-  import { t } from '../../lib/i18n'
+  import { lang, t } from '../../lib/i18n'
+  import {
+    panelFilesUnavailable,
+    panelSudoUnavailable,
+    panelTransferUnavailable,
+  } from '../../lib/i18n/panel'
   import { titled } from '../../lib/keys/bindings.svelte'
   import { useCommands } from '../../lib/keys/handlers.svelte'
   import { load, save } from '../../lib/stores/persist'
@@ -45,6 +51,7 @@
   import type { IconName } from '../../lib/ui/icons'
   import { getWindowContext } from '../../lib/wm/context'
   import {
+    editorRequests,
     filesRequests,
     openFileInEditor,
     openFilesAt,
@@ -79,7 +86,13 @@
   import { type DropTarget, dropTargetAt, homes } from './remotes.svelte'
   import UploadConflictDialog, { type Answer } from './UploadConflictDialog.svelte'
 
-  let { win }: AppProps = $props()
+  let { win, embedded }: AppProps = $props()
+  const inPanel = import.meta.env.MODE === 'panel'
+  let editing = $state(false)
+
+  $effect(() => {
+    if (inPanel && editorRequests.list.some((req) => req.serverID === win.serverID)) editing = true
+  })
 
   const ctx = getWindowContext()
 
@@ -272,7 +285,7 @@
     try {
       const entries =
         preloaded ??
-        (!hasRuntime
+        (!hasFilesBackend
           ? mockList(path)
           : await listUnder(path, trees, {
               list: (dir) => filesList(id, dir),
@@ -311,11 +324,11 @@
         const ue = toUserError(e)
         error = ue.message
         // Refused, or a sudo listing whose password is gone: offer it again.
-        const refused = [
-          'FS_PERMISSION_DENIED',
-          'SUDO_PASSWORD_REQUIRED',
-          'SUDO_PASSWORD_WRONG',
-        ].includes(ue.code)
+        const refused =
+          !inPanel &&
+          ['FS_PERMISSION_DENIED', 'SUDO_PASSWORD_REQUIRED', 'SUDO_PASSWORD_WRONG'].includes(
+            ue.code,
+          )
         denied = refused ? path : null
       }
       return false
@@ -326,7 +339,7 @@
 
   async function start() {
     try {
-      home = hasRuntime ? await filesHome(win.serverID) : mockHome
+      home = hasFilesBackend ? await filesHome(win.serverID) : mockHome
     } catch (e) {
       error = toUserError(e).message
       return
@@ -573,6 +586,10 @@
 
   /** Pictures and video open in the Viewer, everything else in the Editor. */
   function openFile(path: string) {
+    if (isMedia(path) && inPanel) {
+      error = panelFilesUnavailable[lang]
+      return
+    }
     if (isMedia(path)) openFileInViewer(win.serverID, path)
     else openFileInEditor(win.serverID, path)
   }
@@ -588,6 +605,10 @@
    * link opens where it points, as root lists no link.
    */
   async function askRootOpen(e: Pick<Entry, 'dir' | 'path' | 'kind' | 'target'>) {
+    if (inPanel) {
+      error = panelSudoUnavailable[lang]
+      return
+    }
     if (!e.dir) {
       openFileInEditor(win.serverID, e.path, undefined, true)
       return
@@ -723,11 +744,11 @@
   })
 </script>
 
-<div class="files" bind:this={root}>
+<div class="files" class:editor-open={editing} bind:this={root}>
   <nav class="sidebar" aria-label={t.files.places}>
     <TitleBar bare />
     <div class="places">
-      <span class="group">{server?.name ?? ''}</span>
+      <span class="group">{embedded?.host ?? server?.name ?? ''}</span>
       {#each places as p (p.path)}
         <button
           class="place"
@@ -803,10 +824,9 @@
       <button
         class="tool"
         aria-label={t.files.upload}
-        title="{titled(t.files.upload, 'files.upload')} · {titled(
-          t.files.uploadFolder,
-          'files.uploadFolder',
-        )}"
+        title={inPanel
+          ? panelTransferUnavailable[lang]
+          : `${titled(t.files.upload, 'files.upload')} · ${titled(t.files.uploadFolder, 'files.uploadFolder')}`}
         disabled={!canTransfer}
         onclick={(e) => void pickAndUpload(e.altKey)}
       >
@@ -815,7 +835,9 @@
       <button
         class="tool"
         aria-label={t.files.download}
-        title={titled(t.files.download, 'files.download')}
+        title={inPanel
+          ? panelTransferUnavailable[lang]
+          : titled(t.files.download, 'files.download')}
         disabled={!canTransfer || selected === null}
         onclick={() => void download()}
       >
@@ -847,8 +869,12 @@
     {#if connected && cwd !== null && (query.trim() !== '' || found)}
       <div class="scopes" role="group" aria-label={t.files.searchScope}>
         {#each SCOPES as s (s)}
-          <button class="scope" class:active={scope === s} onclick={() => setScope(s)}
-            >{t.files.scopes[s]}</button
+          <button
+            class="scope"
+            class:active={scope === s}
+            disabled={inPanel && s !== 'here'}
+            title={inPanel && s !== 'here' ? panelFilesUnavailable[lang] : undefined}
+            onclick={() => setScope(s)}>{t.files.scopes[s]}</button
           >
         {/each}
         <button
@@ -957,6 +983,20 @@
   </div>
 </div>
 
+{#if editing && embedded}
+  {#await import('../editor/EditorApp.svelte') then { default: Editor }}
+    <Editor
+      {win}
+      embedded={{
+        ...embedded,
+        closeEditor: () => {
+          editing = false
+        },
+      }}
+    />
+  {/await}
+{/if}
+
 <ConfirmCommand
   command={rootAsk?.plan.sudo ?? null}
   title={rootAsk ? t.files.rootListTitle(baseName(rootAsk.dir) || '/') : ''}
@@ -999,6 +1039,9 @@
 />
 
 <style>
+  .files.editor-open {
+    display: none;
+  }
   /* Finder layout: a translucent sidebar running the full height, beside an
      almost opaque content pane so file names read cleanly over any wallpaper. */
   .files {

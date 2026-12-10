@@ -75,14 +75,18 @@ func (p *panel) callBinding(w http.ResponseWriter, r *http.Request, name string)
 		return
 	}
 	var raw []json.RawMessage
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	limit := int64(16 << 10)
+	if name == "FilesSave" {
+		limit += 4 * (panelEditLimit + 2) / 3
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	if d.Decode(&raw) != nil || raw == nil || len(raw) != binding.arity || d.Decode(new(any)) != io.EOF {
 		writeJSON(w, http.StatusBadRequest, apperr.New(apperr.InvalidInput, "invalid panel binding arguments"))
 		return
 	}
 	ctx := r.Context()
 	switch name {
-	case "ServicesAct", "ServicesRemove":
+	case "ServicesAct", "ServicesRemove", "FilesSave", "FilesCreate", "FilesMkdir", "FilesRename":
 		// Approval runs on the launcher. Keep the HTTP request alive
 		// until its authoritative reply or the frame is closed.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})

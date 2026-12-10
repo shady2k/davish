@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"davish/internal/apperr"
+	"davish/internal/conn"
 )
 
 //go:embed info.sh
@@ -43,18 +43,9 @@ type SystemInfo struct {
 
 // SystemInfo reads what the server is; it does not change while connected.
 func (s *Service) SystemInfo(ctx context.Context, serverID string) (SystemInfo, error) {
-	os := s.clients.WaitPlatform(ctx, serverID)
-	client, err := s.clients.Client(serverID)
+	sections, err := s.details(ctx, serverID, conn.MonitorInfo)
 	if err != nil {
 		return SystemInfo{}, err
-	}
-	tg, ok := targetFor(os)
-	if !ok {
-		return SystemInfo{}, apperr.New(apperr.PlatformUnsupported, "system info is not available for this OS")
-	}
-	sections, err := runScript(ctx, client, tg, tg.info)
-	if err != nil {
-		return SystemInfo{}, apperr.Wrap(apperr.Internal, "could not read system info", err)
 	}
 	return parseInfo(sections), nil
 }

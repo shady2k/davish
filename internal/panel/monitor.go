@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -45,6 +46,19 @@ func mountMonitor(p *panel, source conn.TransportSource) {
 		options.Local = localmon.New()
 		id = sysmon.LocalID
 	}
+	stream := make(monitorEvents, 1)
+	monitor := sysmon.New(nil, stream, slog.Default(), options)
+	p.bindings = map[string]binding{
+		"MonitorSystemInfo": stringBinding(0, func(ctx context.Context, _ []string) (any, error) {
+			return monitor.SystemInfo(ctx, panelHostID)
+		}),
+		"MonitorProcesses": stringBinding(1, func(ctx context.Context, args []string) (any, error) {
+			return monitor.Processes(ctx, panelHostID, args[0])
+		}),
+		"MonitorGPUProcesses": stringBinding(0, func(ctx context.Context, _ []string) (any, error) {
+			return monitor.GPUProcesses(ctx, panelHostID)
+		}),
+	}
 	var watching atomic.Bool
 	p.streams = map[string]http.HandlerFunc{
 		"MonitorWatch": func(w http.ResponseWriter, r *http.Request) {
@@ -53,16 +67,20 @@ func mountMonitor(p *panel, source conn.TransportSource) {
 				return
 			}
 			defer watching.Store(false)
-			watchMonitor(w, r, options, id)
+			watchMonitor(w, r, monitor, stream, id)
 		},
 	}
 }
 
-func watchMonitor(w http.ResponseWriter, r *http.Request, options sysmon.Options, id string) {
-	stream := make(monitorEvents, 1)
-	monitor := sysmon.New(nil, stream, slog.Default(), options)
+func watchMonitor(w http.ResponseWriter, r *http.Request, monitor *sysmon.Service, stream monitorEvents, id string) {
 	monitor.WatchContext(r.Context(), id)
-	defer monitor.Close()
+	defer func() {
+		monitor.Close()
+		select {
+		case <-stream:
+		default:
+		}
+	}()
 
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	response := http.NewResponseController(w)

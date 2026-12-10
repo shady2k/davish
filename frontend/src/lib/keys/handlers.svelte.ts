@@ -97,9 +97,10 @@ function typedWithAltGraph(e: KeyboardEvent): boolean {
 export function contextOf(e: KeyboardEvent): KeyContext {
   const el = elementOf(e)
   const win = wm.focused(servers.activeId)
+  const panelEditor = import.meta.env.MODE === 'panel' && !!el?.closest('[data-panel-editor]')
   return {
     os: currentOS(),
-    app: win?.appId ?? null,
+    app: panelEditor ? 'editor' : (win?.appId ?? null),
     inTerminal: !!el?.closest('.xterm'),
     inTextField: !!el && isTextField(el),
     handled: e.defaultPrevented,
@@ -107,7 +108,7 @@ export function contextOf(e: KeyboardEvent): KeyContext {
     // Launchpad, snippet palette) keep their app commands.
     inModal: !!el?.closest('dialog[open], [role="menu"]'),
     // Window.svelte marks its element with the window's id.
-    inFocusedWindow: !!win && !!el?.closest(`[data-window="${win.id}"]`),
+    inFocusedWindow: panelEditor || (!!win && !!el?.closest(`[data-window="${win.id}"]`)),
     altGraph: typedWithAltGraph(e),
   }
 }
