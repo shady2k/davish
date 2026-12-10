@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 
 	"davish/internal/apperr"
+	"davish/internal/conn"
 	"davish/internal/deploy"
 )
 
-func mountDeploy(p *panel, _ *bridge) {
+func mountDeploy(p *panel, _ conn.TransportSource) {
 	p.bindings = map[string]binding{
 		"DeployPlan": {1, func(_ context.Context, args []json.RawMessage) (any, error) {
 			d := json.NewDecoder(bytes.NewReader(args[0]))

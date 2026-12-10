@@ -29,8 +29,9 @@ export async function follow(
   src: LogSource,
   h: Handlers,
   asRoot = false,
+  controller = new AbortController(),
 ): Promise<Following> {
-  if (import.meta.env.MODE === 'panel') return followInPanel(src, h, asRoot)
+  if (import.meta.env.MODE === 'panel') return followInPanel(src, h, asRoot, controller)
   if (!hasRuntime) return demo(src, h, asRoot)
   // Lines can arrive before logsStart answers, so events are collected
   // from the start and sorted out once the stream's ID is known.
@@ -75,19 +76,30 @@ export async function follow(
   }
 }
 
-async function followInPanel(src: LogSource, h: Handlers, asRoot: boolean): Promise<Following> {
-  const controller = new AbortController()
+async function followInPanel(
+  src: LogSource,
+  h: Handlers,
+  asRoot: boolean,
+  controller: AbortController,
+): Promise<Following> {
+  const { signal } = controller
+  const handle = { stop: () => controller.abort(), sudo: '' }
+  if (signal.aborted) return handle
   let ended = false
   type Packet = { line?: string; end?: boolean; error?: LogsEnd['error'] }
   const pending: string[] = []
   let deliveryQueued = false
   const deliver = () => {
     deliveryQueued = false
-    if (!controller.signal.aborted && pending.length) h.lines(pending.splice(0))
+    if (!signal.aborted && pending.length) h.lines(pending.splice(0))
   }
+  let onAbort: () => void = () => {}
   await new Promise<void>((ready, reject) => {
+    onAbort = () => ready()
+    signal.addEventListener('abort', onAbort, { once: true })
     let started = false
-    void panelStream<Packet>('LogsFollow', { ...src, asRoot }, controller.signal, (packet) => {
+    void panelStream<Packet>('LogsFollow', { ...src, asRoot }, signal, (packet) => {
+      if (signal.aborted) return false
       started = true
       ready()
       if (packet.end) {
@@ -105,20 +117,21 @@ async function followInPanel(src: LogSource, h: Handlers, asRoot: boolean): Prom
       }
     }).then(
       () => {
+        if (signal.aborted) return
         if (!started) reject(new Error('log stream closed before starting'))
-        else if (!ended && !controller.signal.aborted)
-          h.end({ error: { code: 'CONN_NOT_CONNECTED', message: '' } })
+        else if (!ended) h.end({ error: { code: 'CONN_NOT_CONNECTED', message: '' } })
       },
       (error: unknown) => {
+        if (signal.aborted) return
         if (!started) reject(error)
-        else if (!controller.signal.aborted) {
+        else {
           const { code, message } = toUserError(error)
           h.end({ error: { code, message } })
         }
       },
     )
-  })
-  return { stop: () => controller.abort(), sudo: '' }
+  }).finally(() => signal.removeEventListener('abort', onAbort))
+  return handle
 }
 
 function demo(src: LogSource, h: Handlers, asRoot: boolean): Following {

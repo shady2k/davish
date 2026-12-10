@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"davish/internal/conn"
 	"davish/internal/events"
 	"davish/internal/platform"
 )
@@ -59,9 +60,8 @@ type Options struct {
 	// Local reads the computer Davish runs on, for Watch(LocalID); nil
 	// reports it as unsupported.
 	Local LocalSource
-	// Remote opens a typed host-bound collector when the launcher owns
-	// the connection. The returned reader must unblock on ctx cancellation.
-	Remote func(context.Context) (io.ReadCloser, error)
+	// Transport provides typed sampling when the launcher owns the connection.
+	Transport conn.TransportSource
 }
 
 // Service runs one collector per watched server.
@@ -226,7 +226,7 @@ func (s *Service) WatchContext(ctx context.Context, serverID string) {
 			s.runLocal(ctx)
 			return
 		}
-		if s.opts.Remote != nil {
+		if s.opts.Transport != nil {
 			s.runBound(ctx, serverID)
 			return
 		}
@@ -365,7 +365,7 @@ func (s *Service) collect(ctx context.Context, serverID string, client *ssh.Clie
 }
 
 func (s *Service) runBound(ctx context.Context, serverID string) {
-	source, err := s.opts.Remote(ctx)
+	source, err := conn.OpenStream(ctx, s.opts.Transport, serverID, conn.MonitorSample{})
 	if err == nil {
 		_, err = s.readSnapshots(serverID, source)
 		_ = source.Close()

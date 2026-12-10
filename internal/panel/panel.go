@@ -10,12 +10,14 @@ import (
 	"strconv"
 	"strings"
 
+	"davish/internal/conn"
 	"davish/internal/svc"
 )
 
 const (
-	services  = "services"
-	logModule = "logs"
+	panelHostID = "panel"
+	services    = "services"
+	logModule   = "logs"
 )
 
 // An origin must be a single CSP host source with a concrete scheme and host.
@@ -24,23 +26,22 @@ var originPattern = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://[a-z0-9-]+(\.[a-z0-
 type panel struct {
 	host, module, origin, theme string
 	unavailable                 string
+	local                       bool
 	bindings                    map[string]binding
 	streams                     map[string]http.HandlerFunc
 }
 
 // Each factory mounts only the selected applet's binding surface.
-var modules = map[string]func(*panel, *bridge){
+var modules = map[string]func(*panel, conn.TransportSource){
 	"monitor": mountMonitor,
 	"deploy":  mountDeploy,
-	"ollama": func(p *panel, _ *bridge) {
+	"ollama": func(p *panel, _ conn.TransportSource) {
 		p.unavailable = "ollama-dial"
 	},
-	services: func(p *panel, b *bridge) {
-		p.bindings = serviceBindings(svc.NewWithOperations(b), p.host)
+	services: func(p *panel, source conn.TransportSource) {
+		p.bindings = serviceBindings(svc.NewWithTransport(source), panelHostID)
 	},
-	logModule: func(p *panel, b *bridge) {
-		p.streams = map[string]http.HandlerFunc{"LogsFollow": b.followLogs}
-	},
+	logModule: mountLogs,
 }
 
 // Serve authenticates before announcing the one-use bootstrap URL. The
@@ -65,8 +66,8 @@ func Serve(ctx context.Context, host, module, origin, theme, socket, token strin
 	if err != nil {
 		return err
 	}
-	p := panel{host: host, module: module, origin: origin, theme: theme}
-	mount(&p, b)
+	p := panel{host: host, module: module, origin: origin, theme: theme, local: b.local}
+	mount(&p, b.transportSource())
 	return p.serve(ctx, assets, ready)
 }
 

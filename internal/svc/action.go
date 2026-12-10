@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"davish/internal/apperr"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -58,8 +59,8 @@ func (s *Service) Act(ctx context.Context, serverID, unit, action string) error 
 	if _, err := PlanAction(unit, action); err != nil {
 		return err
 	}
-	if s.operations != nil {
-		res, err := s.operations.ActOnUnit(ctx, unit, action)
+	if s.transport != nil {
+		res, err := s.exec(ctx, serverID, conn.SystemdAct{Unit: unit, Action: action})
 		if err != nil {
 			return err
 		}

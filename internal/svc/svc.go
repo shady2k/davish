@@ -10,6 +10,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -27,9 +28,9 @@ type Unit struct {
 
 // Service talks to systemd on each server.
 type Service struct {
-	run        audit.CommandRunner
-	root       Root
-	operations Operations
+	run       audit.CommandRunner
+	root      Root
+	transport conn.TransportSource
 }
 
 // New creates the service.
@@ -71,8 +72,8 @@ const (
 // List returns the server's service units sorted by name.
 func (s *Service) List(ctx context.Context, serverID string) ([]Unit, error) {
 	return listUnits(ctx, func(ctx context.Context, format UnitFormat) (audit.Result, error) {
-		if s.operations != nil {
-			return s.operations.ListUnits(ctx, format)
+		if s.transport != nil {
+			return s.exec(ctx, serverID, conn.SystemdListUnits{Format: string(format)})
 		}
 		return s.run.Run(ctx, serverID, app, ListCommand(format))
 	})

@@ -1,15 +1,14 @@
 package panel
 
 import (
-	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http"
 	"sync/atomic"
 	"time"
 
 	"davish/internal/apperr"
+	"davish/internal/conn"
 	"davish/internal/events"
 	"davish/internal/localmon"
 	"davish/internal/sysmon"
@@ -39,14 +38,12 @@ func (e monitorEvents) Emit(name string, payload any) {
 	}
 }
 
-func mountMonitor(p *panel, bridge *bridge) {
-	var options sysmon.Options
-	id := "panel"
-	if bridge.local {
+func mountMonitor(p *panel, source conn.TransportSource) {
+	options := sysmon.Options{Transport: source}
+	id := panelHostID
+	if p.local {
 		options.Local = localmon.New()
 		id = sysmon.LocalID
-	} else {
-		options.Remote = bridge.openMonitor
 	}
 	var watching atomic.Bool
 	p.streams = map[string]http.HandlerFunc{
@@ -87,22 +84,4 @@ func watchMonitor(w http.ResponseWriter, r *http.Request, options sysmon.Options
 			}
 		}
 	}
-}
-
-func (b *bridge) openMonitor(ctx context.Context) (io.ReadCloser, error) {
-	source, err := b.openStream("monitor.sample", struct{}{})
-	if err != nil {
-		return nil, err
-	}
-	return &monitorReader{streamReader: streamReader{ctx: ctx, done: b.done, s: source}, bridge: b}, nil
-}
-
-type monitorReader struct {
-	streamReader
-	bridge *bridge
-}
-
-func (r *monitorReader) Close() error {
-	r.bridge.cancelStream(r.s)
-	return nil
 }

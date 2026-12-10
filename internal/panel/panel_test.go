@@ -111,7 +111,7 @@ func TestRefusesVersionBeforeBootstrap(t *testing.T) {
 func TestTypedListOnTheWire(t *testing.T) {
 	b, peer := servePeer(t, bridgeVersion)
 	defer peer.Close() //nolint:errcheck // test socket
-	if _, err := b.ListUnits(t.Context(), "unknown"); !errors.Is(err, conn.ErrUnsupported) {
+	if _, err := b.Exec(t.Context(), conn.ExecRequest{Action: conn.SystemdListUnits{Format: "unknown"}}); !errors.Is(err, conn.ErrUnsupported) {
 		t.Fatalf("foreign operation error = %v", err)
 	}
 	result := execList(t, b, peer)
@@ -186,7 +186,7 @@ func execListContext(ctx context.Context, t *testing.T, b *bridge, peer net.Conn
 	t.Helper()
 	result := make(chan error, 1)
 	go func() {
-		_, err := b.ListUnits(ctx, svc.UnitsJSON)
+		_, err := b.Exec(ctx, conn.ExecRequest{Action: conn.SystemdListUnits{Format: string(svc.UnitsJSON)}})
 		result <- err
 	}()
 	line, err := bufio.NewReader(peer).ReadString('\n')
@@ -296,7 +296,7 @@ func TestOnlyOwnOriginCanActOnAService(t *testing.T) {
 	const self = "http://" + host
 	p := &panel{
 		host: "Linux", module: services, origin: testOrigin,
-		bindings: serviceBindings(svc.NewWithOperations(b), "Linux"),
+		bindings: serviceBindings(svc.NewWithTransport(b.transportSource()), panelHostID),
 	}
 	handler := p.handler(host, "/one/", []byte("<html>panel"), fstest.MapFS{})
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, self+"/one/", nil))

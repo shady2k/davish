@@ -24,6 +24,8 @@ import (
 const (
 	bridgeVersion = "davish-panel-v4"
 	execOp        = "exec"
+	systemdAct    = "systemd.act"
+	systemdRemove = "systemd.remove"
 	maxFrame      = 2 << 20
 	// Keep draining briefly after an HTTP timeout. This adapter serializes
 	// concurrent finite exchanges, so retire the socket if this expires.
@@ -72,6 +74,15 @@ func openBridge(ctx context.Context, cancel context.CancelFunc, socket, token st
 	return b, nil
 }
 
+func (b *bridge) transportSource() conn.TransportSource {
+	return conn.TransportFor(func(id string) conn.Transport {
+		if id != panelHostID {
+			return nil
+		}
+		return b
+	})
+}
+
 func validSocket(socket string) bool {
 	if !filepath.IsAbs(socket) || filepath.Clean(socket) != socket {
 		return false
@@ -110,7 +121,7 @@ func (b *bridge) authenticate(scan *bufio.Scanner, token string) error {
 		!decodeFrame(scan.Bytes(), &reply, "op", "version", "hostKind") || reply.Op != hello.Op || reply.Version != bridgeVersion ||
 		(reply.HostKind != "local" && reply.HostKind != "ssh") ||
 		b.wire.SetDeadline(time.Time{}) != nil {
-		return errors.New("panel bridge handshake requires " + bridgeVersion)
+		return errors.New("panel bridge handshake requires " + bridgeVersion + " and a valid host kind")
 	}
 	b.local = reply.HostKind == "local"
 	return nil
@@ -235,7 +246,7 @@ func (b *bridge) exec(ctx context.Context, action string, args any) (conn.ExecRe
 			result <- reply{err: bridgeOffline()}
 			return
 		}
-		res, err := b.exchange(execRequest{execOp, id, action, args})
+		res, err := b.exchange(ctx, execRequest{execOp, id, action, args})
 		result <- reply{res, err}
 	}()
 	select {
@@ -249,7 +260,10 @@ func (b *bridge) exec(ctx context.Context, action string, args any) (conn.ExecRe
 	}
 }
 
-func (b *bridge) exchange(request execRequest) (conn.ExecResult, error) {
+func (b *bridge) exchange(ctx context.Context, request execRequest) (conn.ExecResult, error) {
+	if err := ctx.Err(); err != nil {
+		return conn.ExecResult{}, err
+	}
 	select {
 	case <-b.ctx.Done():
 		return conn.ExecResult{}, bridgeOffline()
@@ -260,14 +274,20 @@ func (b *bridge) exchange(request execRequest) (conn.ExecResult, error) {
 	if err := b.send(request); err != nil {
 		return conn.ExecResult{}, err
 	}
-	timer := time.NewTimer(execReplyTimeout)
-	defer timer.Stop()
+	// The launcher owns the deadline for approval and execution. The
+	// short read watchdog must never cut the bridge during confirmation.
+	var deadline <-chan time.Time
+	if request.Action != systemdAct && request.Action != systemdRemove {
+		timer := time.NewTimer(execReplyTimeout)
+		defer timer.Stop()
+		deadline = timer.C
+	}
 	select {
 	case <-b.ctx.Done():
 		return conn.ExecResult{}, bridgeOffline()
 	case <-b.done:
 		return conn.ExecResult{}, bridgeOffline()
-	case <-timer.C:
+	case <-deadline:
 		// Finite dispatch has stopped responding. Retire the wire but
 		// keep HTTP available to show the existing connection error.
 		_ = b.wire.SetReadDeadline(time.Now())

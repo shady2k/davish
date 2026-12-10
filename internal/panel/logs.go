@@ -1,15 +1,14 @@
 package panel
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"davish/internal/apperr"
+	"davish/internal/conn"
 	"davish/internal/logs"
 )
 
@@ -19,7 +18,16 @@ type followArgs struct {
 	AsRoot bool   `json:"asRoot"`
 }
 
-func (b *bridge) followLogs(w http.ResponseWriter, r *http.Request) {
+func mountLogs(p *panel, source conn.TransportSource) {
+	service := logs.NewWithTransport(source)
+	p.streams = map[string]http.HandlerFunc{
+		"LogsFollow": func(w http.ResponseWriter, r *http.Request) {
+			followLogs(w, r, service, panelHostID)
+		},
+	}
+}
+
+func followLogs(w http.ResponseWriter, r *http.Request, service *logs.Service, host string) {
 	var args followArgs
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
 	if err != nil || !decodeFrame(body, &args, "kind", "target", "asRoot") ||
@@ -27,17 +35,6 @@ func (b *bridge) followLogs(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, apperr.New(apperr.InvalidInput, "invalid log source"))
 		return
 	}
-	if _, err := logs.Command(logs.Source{Kind: args.Kind, Target: args.Target}); err != nil {
-		writeJSON(w, http.StatusBadRequest, apperr.Format(err))
-		return
-	}
-	source, err := b.openStream("logs.follow", args)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, apperr.Format(err))
-		return
-	}
-	defer b.cancelStream(source)
-
 	response := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.WriteHeader(http.StatusOK)
@@ -53,32 +50,25 @@ func (b *bridge) followLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		return response.SetWriteDeadline(time.Time{})
 	}
-	if err := send(struct{}{}); err != nil {
+	if err := response.Flush(); err != nil {
 		return
 	}
-	rdr := &streamReader{ctx: r.Context(), done: b.done, s: source}
-	var sendErr error
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	rdr.ctx = ctx
-	err = logs.ReadLines(rdr, func(line string) {
-		if sendErr == nil {
-			sendErr = send(struct {
-				Line string `json:"line"`
-			}{line})
-			if sendErr != nil {
-				cancel()
-			}
-		}
+	if err := response.SetWriteDeadline(time.Time{}); err != nil {
+		return
+	}
+	err = service.Follow(r.Context(), host, logs.Source{Kind: args.Kind, Target: args.Target}, args.AsRoot, func(line string) error {
+		return send(struct {
+			Line string `json:"line"`
+		}{line})
 	})
-	if sendErr != nil || r.Context().Err() != nil {
+	if r.Context().Err() != nil {
 		return
 	}
 	end := struct {
 		End   bool `json:"end"`
 		Error any  `json:"error,omitempty"`
 	}{End: true}
-	if err != nil && !errors.Is(err, io.EOF) {
+	if err != nil {
 		end.Error = apperr.Format(bindingError(err))
 	}
 	_ = send(end)

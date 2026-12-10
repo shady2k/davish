@@ -60,11 +60,12 @@ const maxBatch = 2000
 
 // Service owns every log stream.
 type Service struct {
-	clients ClientSource
-	audit   *audit.Log
-	emit    Emitter
-	log     *slog.Logger
-	root    Root
+	transport conn.TransportSource
+	clients   ClientSource
+	audit     *audit.Log
+	emit      Emitter
+	log       *slog.Logger
+	root      Root
 
 	// mu guards streams.
 	mu      sync.Mutex

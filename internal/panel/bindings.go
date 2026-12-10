@@ -80,9 +80,19 @@ func (p *panel) callBinding(w http.ResponseWriter, r *http.Request, name string)
 		writeJSON(w, http.StatusBadRequest, apperr.New(apperr.InvalidInput, "invalid panel binding arguments"))
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), panelBindingTimeout)
-	defer cancel()
+	ctx := r.Context()
+	switch name {
+	case "ServicesAct", "ServicesRemove":
+		// Approval runs on the launcher. Keep the HTTP request alive
+		// until its authoritative reply or the frame is closed.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	default:
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, panelBindingTimeout)
+		defer cancel()
+	}
 	value, err := binding.call(ctx, raw)
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Second))
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, apperr.Format(bindingError(err)))
 		return

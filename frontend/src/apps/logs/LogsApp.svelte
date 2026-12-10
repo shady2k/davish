@@ -89,27 +89,30 @@
     quiet = ''
     clearTimeout(quietTimer)
     status = 'live'
-    const mine = src
+    const controller = new AbortController()
+    const current = () => !controller.signal.aborted && status === 'live'
+    stop = () => controller.abort()
     try {
       const s = await follow(
         win.serverID,
         src,
         {
           lines: (batch) => {
-            if (source !== mine) return
+            if (!current()) return
             quiet = ''
             if (paused) held = append(held, batch)
             else lines = append(lines, batch)
           },
           end: (e) => {
-            if (source !== mine) return
+            if (!current()) return
+            controller.abort()
             stop = null
             if (!e.error) status = 'stopped'
             else if (e.error.code === 'CONN_NOT_CONNECTED') status = 'lost'
             else if (!inPanel && e.error.code === 'CMD_NEEDS_ROOT' && !asRoot) {
               // Try again as root: right away when sudo needs no password,
               // else the user is offered the prompt.
-              void start(mine, true, e.sudo ?? '')
+              void start(src, true, e.sudo ?? '')
             } else if (e.error.code === 'SUDO_PASSWORD_WRONG') {
               status = 'failed'
               sudo = denied
@@ -122,19 +125,23 @@
           },
         },
         asRoot,
+        controller,
       )
-      if (source === mine && status === 'live') {
-        stop = s.stop
+      if (current()) {
+        stop = () => {
+          controller.abort()
+          s.stop()
+        }
         // journalctl prints nothing, not an error, for an account that
         // cannot read the system journal; say so instead of waiting on.
         if (src.kind === 'journal')
           quietTimer = setTimeout(() => {
-            if (source === mine && status === 'live' && lines.length === 0 && held.length === 0)
-              quiet = s.sudo
+            if (current() && lines.length === 0 && held.length === 0) quiet = s.sudo
           }, QUIET_MS)
       } else s.stop()
     } catch (e) {
-      if (source !== mine) return
+      if (!current()) return
+      stop = null
       const ue = toUserError(e)
       status = ue.code === 'CONN_NOT_CONNECTED' ? 'lost' : 'failed'
       failure = ue.message
@@ -166,6 +173,7 @@
   function halt() {
     stop?.()
     stop = null
+    clearTimeout(quietTimer)
     status = 'stopped'
   }
 

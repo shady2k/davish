@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"davish/internal/apperr"
+	"davish/internal/conn"
 )
 
 const (
@@ -21,6 +22,36 @@ type activeStream struct {
 	ended  chan struct{}
 	err    error // published by closing ended
 	cancel bool  // guarded by bridge.streamMu
+}
+
+func (b *bridge) OpenStream(ctx context.Context, action conn.StreamAction) (io.ReadCloser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var kind string
+	switch action.(type) {
+	case conn.LogsFollow:
+		kind = "logs.follow"
+	case conn.MonitorSample:
+		kind = "monitor.sample"
+	default:
+		return nil, conn.ErrUnsupported
+	}
+	s, err := b.openStream(kind, action)
+	if err != nil {
+		return nil, err
+	}
+	return &boundStream{streamReader: streamReader{ctx: ctx, done: b.done, s: s}, bridge: b}, nil
+}
+
+type boundStream struct {
+	streamReader
+	bridge *bridge
+}
+
+func (r *boundStream) Close() error {
+	r.bridge.cancelStream(r.s)
+	return nil
 }
 
 func (b *bridge) openStream(kind string, args any) (*activeStream, error) {

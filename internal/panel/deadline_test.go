@@ -23,7 +23,7 @@ import (
 func TestHTTPDeadlineDiscardsLateReplyAndAllowsRefresh(t *testing.T) {
 	b, peer := servePeer(t, bridgeVersion)
 	t.Cleanup(func() { _ = peer.Close() })
-	panel := &panel{host: "host", module: services, origin: testOrigin, bindings: serviceBindings(svc.NewWithOperations(b), "host")}
+	panel := &panel{host: "host", module: services, origin: testOrigin, bindings: serviceBindings(svc.NewWithTransport(b.transportSource()), panelHostID)}
 	server := httptest.NewUnstartedServer(nil)
 	server.Config.BaseContext = func(net.Listener) context.Context { return b.ctx }
 	content := panel.handler(server.Listener.Addr().String(), "/one/", []byte("page"), fstest.MapFS{})

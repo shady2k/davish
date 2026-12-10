@@ -23,12 +23,13 @@ type TransportFor func(serverID string) Transport
 // Transport selects the server using the wrapped function.
 func (f TransportFor) Transport(id string) Transport { return f(id) }
 
-// ExecRequest supplies exactly one of Argv (from shellx.Command.Args) or Line
-// (already rendered for sh, available in standalone mode only).
+// ExecRequest supplies one typed Action for the bound host, or one of Argv
+// and Line for standalone command execution.
 type ExecRequest struct {
-	Argv  []string
-	Line  string
-	Stdin []byte
+	Action ExecAction
+	Argv   []string
+	Line   string
+	Stdin  []byte
 }
 
 // ExecResult is returned only for a complete command response. A nonzero
