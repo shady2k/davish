@@ -24,28 +24,32 @@ import (
 const (
 	bridgeVersion = "davish-panel-v4"
 	execOp        = "exec"
+	logsSearchOp  = "logs.search"
 	systemdAct    = "systemd.act"
 	systemdRemove = "systemd.remove"
 	// A bounded Logs history can carry 500 lines of 4,000 bytes before
 	// base64 encoding. Leave room for its stderr and frame fields.
 	maxFrame = 4 << 20
-	// Keep draining briefly after an HTTP timeout. This adapter serializes
-	// concurrent finite exchanges, so retire the socket if this expires.
+	// A missing terminal reply means the peer can no longer be used.
+	// Allow time to drain after the HTTP handler's deadline.
 	execReplyTimeout = panelBindingTimeout + 5*time.Second
 )
 
 type bridge struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wire     net.Conn
-	frames   chan []byte
-	done     chan struct{}
-	slot     chan struct{}
-	local    bool // authenticated launcher identifies the selected host
-	nextID   atomic.Uint32
-	writeMu  sync.Mutex
-	streamMu sync.Mutex
-	streams  map[uint32]*activeStream
+	ctx        context.Context
+	cancel     context.CancelFunc
+	wire       net.Conn
+	done       chan struct{}
+	slot       chan struct{}
+	searchSlot chan struct{}
+	replyMu    sync.Mutex
+	badReply   atomic.Bool
+	replies    map[uint32]chan []byte
+	local      bool // authenticated launcher identifies the selected host
+	nextID     atomic.Uint32
+	writeMu    sync.Mutex
+	streamMu   sync.Mutex
+	streams    map[uint32]*activeStream
 }
 
 func openBridge(ctx context.Context, cancel context.CancelFunc, socket, token string) (*bridge, error) {
@@ -60,9 +64,9 @@ func openBridge(ctx context.Context, cancel context.CancelFunc, socket, token st
 		return nil, errors.New("could not connect to the panel bridge")
 	}
 	b := &bridge{
-		ctx: ctx, cancel: cancel, wire: wire, frames: make(chan []byte, 1),
-		done: make(chan struct{}), slot: make(chan struct{}, 1),
-		streams: make(map[uint32]*activeStream),
+		ctx: ctx, cancel: cancel, wire: wire,
+		done: make(chan struct{}), slot: make(chan struct{}, 1), searchSlot: make(chan struct{}, 1),
+		replies: make(map[uint32]chan []byte), streams: make(map[uint32]*activeStream),
 	}
 	context.AfterFunc(ctx, func() { _ = wire.Close() })
 	scan := bufio.NewScanner(wire)
@@ -148,9 +152,8 @@ func (b *bridge) receive(scan *bufio.Scanner) {
 		}
 		switch head.Op {
 		case execOp, "file.home", "file.list", "file.stat", "file.lstat", "file.readlink", "file.read", "file.write", "file.mkdir", "file.rename", "file.access":
-			select {
-			case b.frames <- bytes.Clone(frame):
-			default:
+			if !b.deliverReply(head.ID, frame) {
+				b.badReply.Store(true)
 				return
 			}
 		case "stream.data", "stream.end":
@@ -161,6 +164,18 @@ func (b *bridge) receive(scan *bufio.Scanner) {
 			return
 		}
 	}
+}
+
+func (b *bridge) deliverReply(id uint32, frame []byte) bool {
+	b.replyMu.Lock()
+	reply := b.replies[id]
+	delete(b.replies, id)
+	b.replyMu.Unlock()
+	if reply == nil {
+		return false
+	}
+	reply <- bytes.Clone(frame)
+	return true
 }
 
 func (b *bridge) nextRequestID() uint32 {
@@ -233,11 +248,15 @@ func (b *bridge) exec(ctx context.Context, action string, args any) (conn.ExecRe
 	return result, nil
 }
 
-// request serializes finite replies. A cancelled application call still
-// drains its own reply, so the next caller cannot see a stale result.
+// request bounds ordinary exchanges and history searches independently.
+// A cancelled call drains its terminal reply before releasing its slot.
 func (b *bridge) request(ctx context.Context, request execRequest, decode func([]byte, uint32) error) error {
+	slot := b.slot
+	if request.isHistorySearch() {
+		slot = b.searchSlot
+	}
 	select {
-	case b.slot <- struct{}{}:
+	case slot <- struct{}{}:
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-b.ctx.Done():
@@ -246,12 +265,12 @@ func (b *bridge) request(ctx context.Context, request execRequest, decode func([
 		return bridgeOffline()
 	}
 	if err := ctx.Err(); err != nil {
-		<-b.slot
+		<-slot
 		return err
 	}
 	result := make(chan error, 1)
 	go func() {
-		defer func() { <-b.slot }()
+		defer func() { <-slot }()
 		request.ID = b.nextRequestID()
 		if request.ID == 0 {
 			result <- bridgeOffline()
@@ -272,6 +291,10 @@ func (b *bridge) request(ctx context.Context, request execRequest, decode func([
 		}
 		return r
 	}
+}
+
+func (r execRequest) isHistorySearch() bool {
+	return r.Op == execOp && r.Action == logsSearchOp
 }
 
 func (r execRequest) awaitsApproval() bool {
@@ -296,6 +319,15 @@ func (b *bridge) exchange(ctx context.Context, request execRequest) ([]byte, err
 		return nil, bridgeOffline()
 	default:
 	}
+	reply := make(chan []byte, 1)
+	b.replyMu.Lock()
+	b.replies[request.ID] = reply
+	b.replyMu.Unlock()
+	defer func() {
+		b.replyMu.Lock()
+		delete(b.replies, request.ID)
+		b.replyMu.Unlock()
+	}()
 	if err := b.send(request); err != nil {
 		return nil, err
 	}
@@ -307,20 +339,40 @@ func (b *bridge) exchange(ctx context.Context, request execRequest) ([]byte, err
 		defer timer.Stop()
 		deadline = timer.C
 	}
-	select {
-	case <-b.ctx.Done():
-		return nil, bridgeOffline()
-	case <-b.done:
-		return nil, bridgeOffline()
-	case <-deadline:
-		// Finite dispatch has stopped responding. Retire the wire but
-		// keep HTTP available to show the existing connection error.
-		_ = b.wire.SetReadDeadline(time.Now())
-		<-b.done
-		return nil, bridgeOffline()
-	case frame := <-b.frames:
-		return frame, nil
+	var stopped <-chan struct{}
+	if request.isHistorySearch() {
+		stopped = ctx.Done()
 	}
+	for {
+		select {
+		case <-stopped:
+			stopped = nil
+			if err := b.send(struct {
+				Op string `json:"op"`
+				ID uint32 `json:"id"`
+			}{"exec.cancel", request.ID}); err != nil {
+				return nil, err
+			}
+		case <-b.ctx.Done():
+			return nil, b.replyError()
+		case <-b.done:
+			return nil, b.replyError()
+		case <-deadline:
+			// Retire the wire and keep HTTP available to report the loss.
+			_ = b.wire.SetReadDeadline(time.Now())
+			<-b.done
+			return nil, bridgeOffline()
+		case frame := <-reply:
+			return frame, nil
+		}
+	}
+}
+
+func (b *bridge) replyError() error {
+	if b.badReply.Load() {
+		return apperr.New(apperr.Internal, "invalid reply from the panel bridge")
+	}
+	return bridgeOffline()
 }
 
 func (b *bridge) execResult(frame []byte, id uint32) (conn.ExecResult, error) {
@@ -356,7 +408,7 @@ func operationError(code string) error {
 	case "disconnected":
 		return bridgeOffline()
 	case "policy_denied":
-		return apperr.New(apperr.FSPermissionDenied, "panel host refused the operation")
+		return apperr.New(apperr.PanelPolicyDenied, "panel host refused the operation")
 	case "unsupported_operation":
 		return conn.ErrUnsupported
 	case "output_truncated":

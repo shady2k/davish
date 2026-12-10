@@ -4155,6 +4155,7 @@ const es = {
       'El agente SSH no firmó el inicio de sesión: lo rechazó, o cerró la conexión mientras esperaba que confirmaras la clave. Busca su aviso de confirmación (si no aparece, puede que el agente no reconozca a Davish), revisa el registro del propio agente y vuelve a conectar.',
     CONN_PROXY_UNCONFIRMED: 'El comando proxy aún no se ha confirmado.',
     TERM_CLOSED: 'La sesión de terminal está cerrada.',
+    PANEL_POLICY_DENIED: 'El servidor rechazó esta operación.',
     FS_PERMISSION_DENIED: 'Permiso denegado.',
     FS_EXISTS: 'Ya existe un archivo o carpeta con ese nombre.',
     FS_TOO_LARGE: 'El archivo es demasiado grande para abrirlo directamente. Descárgalo.',

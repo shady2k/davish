@@ -13,6 +13,8 @@ import (
 type Filesystem interface {
 	Lstat(string) (fs.FileInfo, error)
 	Stat(string) (fs.FileInfo, error)
+	// An entry with LinkDestination() (target string, isDir bool) carries
+	// the provider's link resolution with the listing.
 	ReadDir(string) ([]fs.FileInfo, error)
 	ReadLink(string) (string, error)
 	RealPath(string) (string, error)
@@ -20,6 +22,7 @@ type Filesystem interface {
 	Open(string) (FileReader, error)
 	OpenFile(string, int) (FileWriter, error)
 	Mkdir(string) error
+	// Rename must atomically refuse to replace an existing destination.
 	Rename(string, string) error
 	Remove(string) error
 	Chmod(string, fs.FileMode) error

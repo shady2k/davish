@@ -58,6 +58,20 @@ independent response watchdog. A timed-out HTTP read drains its reply before
 the slot can be reused. A bridge that stops replying to such a read is retired
 and the open page reports connection loss.
 
+Logs history search shares the socket but has its own request slot on both
+peers. When the browser stops waiting, Davish sends `exec.cancel` with the
+search ID. The launcher cancels the corresponding host operation and sends
+the terminal `exec` reply with the same ID. Cancellation after completion is
+ignored. Short requests can finish while the search is running or cancelling.
+
+`file.list` includes each symlink's stored target and whether it resolves to
+a directory. The filesystem owner supplies those fields with the listing.
+`file.rename` requires atomic no-replace semantics at that same owner, even
+if the destination first appeared while approval was pending. The owner
+returns `already_exists` and leaves both entries intact. `policy_denied`
+applies to the requested operation, while `permission_denied` reports
+filesystem access failure.
+
 Logs follow and remote Monitor sampling use cancellable streams on the same
 socket, with queues independent of finite replies. Cancelling a Logs request
 releases its stream even while the applet is waiting for its first line. The

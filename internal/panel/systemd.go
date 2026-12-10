@@ -41,7 +41,7 @@ func (b *bridge) Exec(ctx context.Context, req conn.ExecRequest) (conn.ExecResul
 		}
 		action = systemdRemove
 	case conn.LogsSearch:
-		action = "logs.search"
+		action = logsSearchOp
 	case conn.LogsAround:
 		action = "logs.around"
 	case conn.MonitorReport:

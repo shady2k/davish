@@ -4151,6 +4151,7 @@ const pt = {
       'O agente SSH não assinou o login: ele recusou, ou fechou a conexão enquanto esperava você confirmar a chave. Procure o pedido de confirmação dele (se nenhum aparecer, o agente pode não reconhecer o Davish), confira o log do próprio agente e conecte de novo.',
     CONN_PROXY_UNCONFIRMED: 'O comando de proxy ainda não foi confirmado.',
     TERM_CLOSED: 'A sessão do terminal está fechada.',
+    PANEL_POLICY_DENIED: 'O servidor recusou esta operação.',
     FS_PERMISSION_DENIED: 'Permissão negada.',
     FS_EXISTS: 'Já existe um arquivo ou pasta com esse nome.',
     FS_TOO_LARGE: 'O arquivo é grande demais para abrir diretamente. Baixe-o.',

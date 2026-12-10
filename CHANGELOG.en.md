@@ -7,6 +7,9 @@ Notable changes to Davish, in English. The format follows [Keep a Changelog](htt
 ### Added
 - **Embeddable Services**: a launcher can display the read-only Services module for one local or SSH host using the [panel bridge](docs/panel.md).
 
+### Fixed
+- **Editor**: edits made while a save is pending stay marked as unsaved and can still be saved.
+
 ## [1.16.1] - 2026-12-10
 
 ### Security

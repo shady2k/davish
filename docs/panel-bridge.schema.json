@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "davish-panel-v4 frame",
-  "description": "One UTF-8 JSON object per newline. Request IDs are nonzero and unique for the connection. Replies echo the operation and request ID. Host, module and elevation authority belong to the launcher connection. Process output uses standard padded base64. Each stream uses its opening request ID for data, cancellation and exactly one terminal reply. A chunk contains at most 32768 decoded bytes. Plain stream.end denotes EOF. Cancellation ends with stream.end, with cancelled when the operation was still running.",
+  "description": "One UTF-8 JSON object per newline. Request IDs are nonzero and unique for the connection. Replies echo the operation and request ID. Each frame including its newline is smaller than 4 MiB. Host, module and elevation authority belong to the launcher connection. Process output uses standard padded base64. Each stream uses its opening request ID for data, cancellation and exactly one terminal reply. A chunk contains at most 32768 decoded bytes. Plain stream.end denotes EOF. Cancellation ends with stream.end, with cancelled when the operation was still running.",
   "oneOf": [
     {
       "$ref": "#/$defs/helloRequest"
@@ -53,6 +53,9 @@
     },
     {
       "$ref": "#/$defs/logsSearch"
+    },
+    {
+      "$ref": "#/$defs/execCancel"
     },
     {
       "$ref": "#/$defs/logsAround"
@@ -573,6 +576,20 @@
         }
       }
     },
+    "execCancel": {
+      "description": "Cancel an in-flight logs.search by its opening ID, including before any reply. The launcher answers exactly once with the original exec ID, returning cancelled if the search was still running. Cancellation arriving after completion is ignored. Search runs independently of short requests.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "id"],
+      "properties": {
+        "op": {
+          "const": "exec.cancel"
+        },
+        "id": {
+          "$ref": "#/$defs/requestID"
+        }
+      }
+    },
     "logsAround": {
       "type": "object",
       "additionalProperties": false,
@@ -713,6 +730,49 @@
         }
       }
     },
+    "fileListEntry": {
+      "description": "The filesystem owner returns link resolution with the listing. linkTarget is the stored link text, or empty if unavailable or not a link. targetIsDir is true only for a link whose target resolves to a directory.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "mode", "uid", "gid", "size", "modTime", "linkTarget", "targetIsDir"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^/[^\\u0000]*$"
+        },
+        "mode": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "uid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "gid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "modTime": {
+          "type": "integer"
+        },
+        "linkTarget": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "targetIsDir": {
+          "type": "boolean"
+        }
+      }
+    },
     "fileContents": {
       "type": "object",
       "additionalProperties": false,
@@ -839,7 +899,7 @@
         "value": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/fileMetadata"
+            "$ref": "#/$defs/fileListEntry"
           }
         }
       }
@@ -1055,6 +1115,7 @@
       }
     },
     "fileRenameRequest": {
+      "description": "After any approval, the filesystem owner must atomically move the source only if the destination does not exist. An existing destination, including a dangling symlink, returns already_exists and leaves both entries untouched.",
       "type": "object",
       "additionalProperties": false,
       "required": ["op", "id", "args"],
@@ -1241,6 +1302,8 @@
             "cancelled",
             "disconnected",
             "not_found",
+            "already_exists",
+            "permission_denied",
             "operation_failed",
             "limit_exceeded",
             "output_truncated"

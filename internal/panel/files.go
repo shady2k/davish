@@ -74,6 +74,24 @@ func (m fileMetadata) info(version string) conn.FileInfo {
 	}
 }
 
+type fileListEntry struct {
+	fileMetadata
+	Target      string `json:"linkTarget"`
+	TargetIsDir bool   `json:"targetIsDir"`
+}
+
+func (e *fileListEntry) UnmarshalJSON(data []byte) error {
+	type entry fileListEntry
+	if !decodeFrame(data, (*entry)(e), "path", "mode", "uid", "gid", "size", "modTime", "linkTarget", "targetIsDir") {
+		return apperr.New(apperr.CmdFailed, "invalid file list entry from the panel bridge")
+	}
+	return nil
+}
+
+func (e fileListEntry) LinkDestination() (string, bool) {
+	return e.Target, e.TargetIsDir
+}
+
 func fileCall[T any](ctx context.Context, b *bridge, operation string, args any) (T, error) {
 	var value T
 	err := b.request(ctx, execRequest{Op: operation, Args: args}, func(frame []byte, id uint32) error {
@@ -95,8 +113,13 @@ func fileCall[T any](ctx context.Context, b *bridge, operation string, args any)
 			if refusal.Error == "version_conflict" && operation == "file.write" {
 				return apperr.New(apperr.FSChanged, "the file changed on the host since it was read")
 			}
-			if refusal.Error == "not_found" {
+			switch refusal.Error {
+			case "not_found":
 				return os.ErrNotExist
+			case "already_exists":
+				return apperr.New(apperr.FSExists, "path already exists")
+			case "permission_denied":
+				return os.ErrPermission
 			}
 			if err := operationError(refusal.Error); err != nil {
 				return err
@@ -118,13 +141,14 @@ func (f panelFiles) Stat(ctx context.Context, path string) (conn.FileInfo, error
 }
 
 func (f panelFiles) List(ctx context.Context, path string) ([]conn.FileInfo, error) {
-	entries, err := fileCall[[]fileMetadata](ctx, f.bridge, "file.list", filePath{path})
+	entries, err := fileCall[[]fileListEntry](ctx, f.bridge, "file.list", filePath{path})
 	if err != nil {
 		return nil, err
 	}
 	infos := make([]conn.FileInfo, len(entries))
 	for i, m := range entries {
 		infos[i] = m.info("")
+		infos[i].LinkTarget = m.Target
 	}
 	return infos, nil
 }
@@ -211,7 +235,7 @@ func (f panelFilesystem) ReadLink(path string) (string, error) {
 }
 
 func (f panelFilesystem) ReadDir(path string) ([]fs.FileInfo, error) {
-	entries, err := fileCall[[]fileMetadata](f.ctx, f.files.bridge, "file.list", filePath{path})
+	entries, err := fileCall[[]fileListEntry](f.ctx, f.files.bridge, "file.list", filePath{path})
 	if err != nil {
 		return nil, err
 	}

@@ -7,6 +7,9 @@ Mọi thay đổi đáng chú ý của Davish. Định dạng theo [Keep a Chang
 ### Thêm
 - **Nhúng Services**: ứng dụng khởi chạy có thể hiển thị mô-đun Services chỉ đọc cho một máy cục bộ hoặc máy qua SSH qua [cầu nối panel](docs/panel.md).
 
+### Sửa
+- **Trình soạn thảo**: chỉnh sửa trong lúc chờ lưu vẫn được đánh dấu là chưa lưu và có thể lưu tiếp.
+
 ## [1.16.1] - 2026-12-10
 
 ### Bảo mật

@@ -120,7 +120,12 @@ func (s *Service) List(ctx context.Context, serverID, dir string) ([]Entry, erro
 	var links []int
 	for i, fi := range infos {
 		out[i] = toEntry(path.Join(dir, fi.Name()), fi)
-		if out[i].Kind == KindLink {
+		if out[i].Kind != KindLink {
+			continue
+		}
+		if link, ok := fi.(interface{ LinkDestination() (string, bool) }); ok {
+			out[i].Target, out[i].Dir = link.LinkDestination()
+		} else {
 			links = append(links, i)
 		}
 	}
@@ -270,7 +275,7 @@ func (s *Service) Rename(ctx context.Context, serverID, from, to string) error {
 	if err := mustNotExist(sc, to); err != nil {
 		return err
 	}
-	// Plain SFTP rename refuses to overwrite, unlike posix-rename.
+	// The filesystem must still refuse a destination created since the preflight.
 	if err := sc.Rename(from, to); err != nil {
 		return mapErr("rename", err)
 	}
