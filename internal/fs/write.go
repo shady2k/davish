@@ -2,6 +2,7 @@ package fs
 
 import (
 	"context"
+	"io"
 	"os"
 	"path"
 	"strconv"
@@ -127,7 +128,7 @@ func backup(ctx context.Context, sc backupFS, p string, at time.Time) (string, e
 	}
 
 	base := backupName(p, at)
-	var dst *sftp.File
+	var dst conn.FileWriter
 	name := base
 	for n := 2; ; n++ {
 		dst, err = sc.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL)

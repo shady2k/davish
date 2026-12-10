@@ -24,7 +24,7 @@ func (f sshFilesystem) replace(ctx context.Context, p string, data []byte, expec
 	if err != nil {
 		return FileInfo{}, err
 	}
-	if expect != nil && !sameVersion(fi, *expect) {
+	if expect != nil && !matchesFileVersion(fi, *expect) {
 		return FileInfo{}, changedFile()
 	}
 	var orig *POSIXAttrs
@@ -48,7 +48,7 @@ func (f sshFilesystem) replace(ctx context.Context, p string, data []byte, expec
 	}
 	if expect != nil {
 		now, err := f.Stat(target)
-		if errors.Is(err, fs.ErrNotExist) || (err == nil && !sameVersion(now, *expect)) {
+		if errors.Is(err, fs.ErrNotExist) || (err == nil && !matchesFileVersion(now, *expect)) {
 			return FileInfo{}, changedFile()
 		}
 		if err != nil {
@@ -76,7 +76,7 @@ func (f sshFilesystem) replace(ctx context.Context, p string, data []byte, expec
 	return fileInfo(target, info), nil
 }
 
-func sameVersion(fi fs.FileInfo, expect FileVersion) bool {
+func matchesFileVersion(fi fs.FileInfo, expect FileVersion) bool {
 	return fi != nil && fi.ModTime().Unix() == expect.ModTime && fi.Size() == expect.Size
 }
 
