@@ -25,9 +25,10 @@ const (
 	bridgeVersion = "davish-panel-v4"
 	execOp        = "exec"
 	maxFrame      = 2 << 20
-	// Keep draining briefly after an HTTP timeout. This adapter serializes
-	// concurrent finite exchanges, so retire the socket if this expires.
-	execReplyTimeout = panelBindingTimeout + 5*time.Second
+	// Keep draining briefly after a read times out. Finite exchanges share
+	// a slot, so retire the socket if a read reply never arrives.
+	readRequestTimeout = 30 * time.Second
+	readReplyTimeout   = readRequestTimeout + 5*time.Second
 )
 
 type bridge struct {
@@ -216,6 +217,17 @@ type finiteRequest struct {
 	Args any    `json:"args"`
 }
 
+// The launcher can ask for approval when it classifies any exec or file
+// mutation. It owns their deadlines, independent of the calling applet.
+func (r finiteRequest) mayAwaitApproval() bool {
+	switch r.Op {
+	case execOp, "file.write", "file.mkdir", "file.rename":
+		return true
+	default:
+		return false
+	}
+}
+
 func (b *bridge) exec(ctx context.Context, args execArguments) (conn.ExecResult, error) {
 	var result conn.ExecResult
 	err := b.request(ctx, finiteRequest{Op: execOp, Args: args}, func(frame []byte, id uint32) error {
@@ -230,6 +242,11 @@ func (b *bridge) exec(ctx context.Context, args execArguments) (conn.ExecResult,
 }
 
 func (b *bridge) request(ctx context.Context, request finiteRequest, decode func([]byte, uint32) error) error {
+	if !request.mayAwaitApproval() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, readRequestTimeout)
+		defer cancel()
+	}
 	select {
 	case b.slot <- struct{}{}:
 	case <-ctx.Done():
@@ -287,8 +304,8 @@ func (b *bridge) exchange(ctx context.Context, request finiteRequest) ([]byte, e
 	// The launcher owns the deadline for approval and execution. The
 	// short read watchdog must never cut the bridge during confirmation.
 	var deadline <-chan time.Time
-	if !approvalAllowed(ctx) {
-		timer := time.NewTimer(execReplyTimeout)
+	if !request.mayAwaitApproval() {
+		timer := time.NewTimer(readReplyTimeout)
 		defer timer.Stop()
 		deadline = timer.C
 	}

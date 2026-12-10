@@ -79,7 +79,7 @@ const listTimeout = 25 * time.Second
 
 // List reads the server's listening TCP ports.
 func (l *Lister) List(ctx context.Context, serverID string) (List, error) {
-	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+	ctx, cancel := audit.WithCommandTimeout(ctx, listTimeout)
 	defer cancel()
 	res, err := l.run.RunLine(ctx, serverID, app, listLine)
 	if errors.Is(err, context.DeadlineExceeded) {

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"davish/internal/apperr"
+	"davish/internal/audit"
 	"davish/internal/shellx"
 )
 
@@ -85,7 +86,7 @@ func pick(avail []Runtime, chosen string) Runtime {
 func (s *Service) Runtimes(ctx context.Context, serverID string) (Runtimes, error) {
 	// Straight through the runner, never with sudo: `command -v` needs no
 	// root, and asking for a password just to look would be wrong.
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	ctx, cancel := audit.WithCommandTimeout(ctx, readTimeout)
 	defer cancel()
 	res, err := s.run.Run(ctx, serverID, app, shellx.Cmd("sh", "-c", detectLine))
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"davish/internal/apperr"
+	"davish/internal/audit"
 	"davish/internal/shellx"
 )
 
@@ -121,7 +122,7 @@ func (s *Service) Run(ctx context.Context, serverID, dir, op, branch, confirmed 
 		return Result{}, apperr.New(apperr.GitDirty, "uncommitted changes")
 	}
 	// fetch and pull of a big repository can outlast the default deadline.
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	ctx, cancel := audit.WithCommandTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	res, err := s.run.RunLine(ctx, serverID, app, plan.Command)
 	if err != nil {

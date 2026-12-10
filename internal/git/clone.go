@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"davish/internal/apperr"
+	"davish/internal/audit"
 	"davish/internal/shellx"
 )
 
@@ -138,7 +139,7 @@ func (s *Service) Clone(ctx context.Context, serverID string, spec CloneSpec) (R
 	if err != nil {
 		return Result{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 16*time.Minute)
+	ctx, cancel := audit.WithCommandTimeout(ctx, 16*time.Minute)
 	defer cancel()
 	res, err := s.run.RunLine(ctx, serverID, app, p.Command)
 	if err != nil {

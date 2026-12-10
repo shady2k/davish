@@ -234,10 +234,16 @@
     try {
       const text = view.getText()
       const data = new TextEncoder().encode(text)
-      const expect =
-        (overwrite && import.meta.env.MODE !== 'panel') || !tab.file
-          ? undefined
-          : { modTime: tab.file.modTime, size: tab.file.size, version: tab.file.version }
+      // The host checks this version again when it commits the write.
+      // Refresh it after Overwrite without replacing the user's draft.
+      const file = overwrite
+        ? import.meta.env.MODE === 'panel'
+          ? await filesRead(win.serverID, tab.path)
+          : undefined
+        : tab.file
+      const expect = file
+        ? { modTime: file.modTime, size: file.size, version: file.version }
+        : undefined
       const opts: SaveOpts = { backup: backupFor(tab.path, settings.editorBackup), expect }
       const res = tab.asRoot
         ? await saveAsRoot(tab, data, opts)

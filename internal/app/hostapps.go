@@ -74,7 +74,7 @@ func PanelBindings(source conn.TransportSource) func(context.Context) *App {
 	apps := newHostApps(source, audit.NewRunner(source, nil), nil, discardHostEvents{}, slog.Default())
 	unlocked := &lock.Service{}
 	return func(ctx context.Context) *App {
-		return &App{ctx: ctx, hostApps: apps, lock: unlocked}
+		return &App{ctx: audit.WithLauncherDeadline(ctx), hostApps: apps, lock: unlocked}
 	}
 }
 

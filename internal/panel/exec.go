@@ -39,10 +39,3 @@ func (b *bridge) Exec(ctx context.Context, req conn.ExecRequest) (conn.ExecResul
 	}
 	return b.exec(ctx, execArguments{Argv: req.Argv, Line: req.Line, Stdin: req.Stdin})
 }
-
-type approvalContextKey struct{}
-
-func approvalAllowed(ctx context.Context) bool {
-	approved, _ := ctx.Value(approvalContextKey{}).(bool)
-	return approved
-}

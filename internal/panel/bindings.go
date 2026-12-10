@@ -12,8 +12,6 @@ import (
 	"davish/internal/conn"
 )
 
-const panelBindingTimeout = 30 * time.Second
-
 type binding struct {
 	arity int
 	call  func(context.Context, []json.RawMessage) (any, error)
@@ -35,20 +33,12 @@ func (p *panel) callBinding(w http.ResponseWriter, r *http.Request, name string)
 		writeJSON(w, http.StatusBadRequest, apperr.New(apperr.InvalidInput, "invalid panel binding arguments"))
 		return
 	}
-	ctx := r.Context()
-	switch name {
-	case "ServicesAct", "ServicesRemove", "FilesSave", "FilesCreate", "FilesMkdir", "FilesRename":
-		// Approval runs on the launcher. Keep the HTTP request alive
-		// until its authoritative reply or the frame is closed.
-		ctx = context.WithValue(ctx, approvalContextKey{}, true)
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
-	default:
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, panelBindingTimeout)
-		defer cancel()
-	}
-	value, err := binding.call(ctx, raw)
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Second))
+	// A host operation may wait for approval. Apply the HTTP write
+	// deadline only once the operation has produced a response.
+	response := http.NewResponseController(w)
+	_ = response.SetWriteDeadline(time.Time{})
+	value, err := binding.call(r.Context(), raw)
+	_ = response.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	if err != nil {
 		failure := bindingError(err)
 		var appError *apperr.Error

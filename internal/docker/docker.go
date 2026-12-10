@@ -63,7 +63,7 @@ const (
 
 // read runs a command that only reads, within limit.
 func (s *Service) read(ctx context.Context, serverID string, cmd shellx.Command, limit time.Duration) (audit.Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	ctx, cancel := audit.WithCommandTimeout(ctx, limit)
 	defer cancel()
 	res, err := s.exec(ctx, serverID, cmd)
 	if errors.Is(err, context.DeadlineExceeded) {

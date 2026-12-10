@@ -79,7 +79,7 @@ func (s *Service) diagnose(ctx context.Context, serverID string) Report {
 	var r Report
 	var firstErr error
 	step := func(id string, limit time.Duration, line string) (audit.Result, bool) {
-		c, cancel := context.WithTimeout(ctx, limit)
+		c, cancel := audit.WithCommandTimeout(ctx, limit)
 		defer cancel()
 		start := time.Now()
 		res, err := s.run.RunLine(c, serverID, app, line)

@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"davish/internal/apperr"
@@ -98,6 +99,68 @@ func TestHTTPDeadlineDiscardsLateReplyAndAllowsRefresh(t *testing.T) {
 	}
 }
 
+func TestDockerActionCanWaitForLauncherApproval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		wire, launcher := net.Pipe()
+		defer func() {
+			cancel()
+			_ = wire.Close()
+			_ = launcher.Close()
+		}()
+		b := &bridge{
+			ctx: ctx, cancel: cancel, wire: wire, frames: make(chan []byte, 1),
+			done: make(chan struct{}), slot: make(chan struct{}, 1),
+		}
+		go b.receive(bufio.NewScanner(wire))
+		p := &panel{module: "docker"}
+		bindHost(p, b.transportSource(), nil)
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/", strings.NewReader(`["panel","example","restart"]`))
+		rec := httptest.NewRecorder()
+		finished := make(chan struct{})
+		go func() {
+			defer close(finished)
+			p.callBinding(rec, req, "DockerAct")
+		}()
+
+		dec := json.NewDecoder(launcher)
+		reply := func(stdout string, wantAction bool) {
+			t.Helper()
+			var op struct {
+				Op   string
+				ID   uint32
+				Args execArguments
+			}
+			if err := dec.Decode(&op); err != nil || op.Op != execOp {
+				t.Fatalf("expected audited exec, got %+v, %v", op, err)
+			}
+			if wantAction {
+				if strings.Join(op.Args.Argv, " ") != "docker restart example" {
+					t.Fatalf("unexpected command: %v", op.Args.Argv)
+				}
+				// Advance the fake clock beyond both former deadlines.
+				time.Sleep(41 * time.Second)
+				select {
+				case <-finished:
+					t.Fatalf("action ended while approval was pending: HTTP %d %s", rec.Code, rec.Body)
+				default:
+				}
+			}
+			if err := json.NewEncoder(launcher).Encode(map[string]any{
+				"op": execOp, "id": op.ID, "exit": 0, "stdout": stdout, "stderr": "",
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reply("RG9ja2VyIHZlcnNpb24K", false)
+		reply("", true)
+		<-finished
+		if rec.Code != http.StatusOK {
+			t.Fatalf("action failed after approval: HTTP %d %s", rec.Code, rec.Body)
+		}
+	})
+}
+
 func TestHTTPRefreshReportsLostBridgeWhenPeerNeverReplies(t *testing.T) {
 	socket, token, peers := listen(t, bridgeVersion)
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
@@ -105,7 +168,7 @@ func TestHTTPRefreshReportsLostBridgeWhenPeerNeverReplies(t *testing.T) {
 	ready := make(chan string, 1)
 	stopped := make(chan error, 1)
 	go func() {
-		stopped <- Serve(ctx, "host", services, testOrigin, "", socket, token,
+		stopped <- Serve(ctx, "host", "files", testOrigin, "", socket, token,
 			fstest.MapFS{"panel.html": {Data: []byte("page")}}, func(url string) error {
 				ready <- url
 				return nil
@@ -173,7 +236,7 @@ func TestHTTPRefreshReportsLostBridgeWhenPeerNeverReplies(t *testing.T) {
 	}
 	for _, code := range []apperr.Code{apperr.CmdTimeout, apperr.ConnNotConnected, apperr.ConnNotConnected} {
 		var failure apperr.Error
-		status := get("api/bindings/ServicesList", &failure)
+		status := get("api/bindings/FilesHome", &failure)
 		if status != http.StatusBadGateway || failure.Code != code {
 			t.Fatalf("wanted %s, got HTTP %d with %+v", code, status, failure)
 		}
