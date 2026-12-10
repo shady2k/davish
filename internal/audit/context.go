@@ -1,12 +1,16 @@
 package audit
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type ctxKey int
 
 const (
 	changingKey ctxKey = iota
 	passwordKey
+	launcherDeadlineKey
 )
 
 // Changing marks the commands run with ctx as part of an action that
@@ -31,4 +35,19 @@ func PasswordStdin(ctx context.Context) context.Context {
 func passwordStdin(ctx context.Context) bool {
 	v, _ := ctx.Value(passwordKey).(bool)
 	return v
+}
+
+// WithLauncherDeadline gives the launcher authority over the lifetime of
+// commands that can wait for its approval.
+func WithLauncherDeadline(ctx context.Context) context.Context {
+	return context.WithValue(ctx, launcherDeadlineKey, true)
+}
+
+// WithCommandTimeout bounds standalone commands. Embedded commands retain
+// caller cancellation and use the deadline enforced by the launcher.
+func WithCommandTimeout(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if ctx.Value(launcherDeadlineKey) == true {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, timeout)
 }

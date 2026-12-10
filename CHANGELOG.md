@@ -4,6 +4,10 @@ Mọi thay đổi đáng chú ý của Davish. Định dạng theo [Keep a Chang
 
 ## [Unreleased]
 
+### Sửa
+- **Panel nhúng**: Logs tìm kiếm và mở trang nhật ký trên máy chủ, thao tác có thể chờ máy chủ phê duyệt, và ghi đè kiểm tra phiên bản tệp hiện tại.
+- **Lưu trong Trình soạn thảo**: giữ các chỉnh sửa trong lúc chờ lưu và cho phép thử lại nếu máy chủ từ chối lưu.
+
 ### Thêm
 - **Nhúng Services**: ứng dụng khởi chạy có thể hiển thị mô-đun Services chỉ đọc cho một máy cục bộ hoặc máy qua SSH qua [cầu nối panel](docs/panel.md).
 

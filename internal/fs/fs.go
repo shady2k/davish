@@ -54,6 +54,7 @@ type Entry struct {
 	ModTime int64  `json:"modTime"`
 	UID     uint32 `json:"uid"`
 	GID     uint32 `json:"gid"`
+	Version string `json:"version,omitempty"`
 }
 
 // File is a file's content with the stat it was read with, so a later write
@@ -119,7 +120,12 @@ func (s *Service) List(ctx context.Context, serverID, dir string) ([]Entry, erro
 	var links []int
 	for i, fi := range infos {
 		out[i] = toEntry(path.Join(dir, fi.Name()), fi)
-		if out[i].Kind == KindLink {
+		if out[i].Kind != KindLink {
+			continue
+		}
+		if link, ok := fi.(interface{ LinkDestination() (string, bool) }); ok {
+			out[i].Target, out[i].Dir = link.LinkDestination()
+		} else {
 			links = append(links, i)
 		}
 	}
@@ -226,7 +232,18 @@ func (s *Service) Create(ctx context.Context, serverID, p string) error {
 	if err := CheckPath(p); err != nil {
 		return err
 	}
-	sc, err := s.filesystem(ctx, serverID)
+	files, err := conn.FilesFor(s.conns, serverID)
+	if err != nil {
+		return err
+	}
+	if versioned, ok := files.(conn.VersionedFileOps); ok {
+		_, _, err := versioned.Commit(ctx, p, []byte{}, "", false)
+		if err != nil {
+			return mapErr("create", err)
+		}
+		return nil
+	}
+	sc, err := conn.OpenFilesystem(ctx, files)
 	if err != nil {
 		return err
 	}
@@ -258,7 +275,7 @@ func (s *Service) Rename(ctx context.Context, serverID, from, to string) error {
 	if err := mustNotExist(sc, to); err != nil {
 		return err
 	}
-	// Plain SFTP rename refuses to overwrite, unlike posix-rename.
+	// The filesystem must still refuse a destination created since the preflight.
 	if err := sc.Rename(from, to); err != nil {
 		return mapErr("rename", err)
 	}

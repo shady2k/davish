@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"davish/internal/conn"
-	"davish/internal/svc"
 )
 
 func TestStreamAndFiniteReplyShareConnection(t *testing.T) {
@@ -35,10 +34,10 @@ func TestStreamAndFiniteReplyShareConnection(t *testing.T) {
 	expect(`{"op":"stream.open","id":1,"kind":"logs.follow","args":{"kind":"journal","target":"","asRoot":false}}`)
 	result := make(chan error, 1)
 	go func() {
-		_, err := b.Exec(t.Context(), conn.ExecRequest{Action: conn.SystemdListUnits{Format: string(svc.UnitsJSON)}})
+		_, err := b.Exec(t.Context(), conn.ExecRequest{Argv: []string{"systemctl", "list-units"}})
 		result <- err
 	}()
-	expect(`{"op":"exec","id":2,"action":"systemd.list-units","args":{"format":"json"}}`)
+	expect(`{"op":"exec","id":2,"args":{"argv":["systemctl","list-units"]}}`)
 	send(`{"op":"stream.data","id":1,"data":"bG9nCg=="}`)
 	send(`{"op":"exec","id":2,"exit":0,"stdout":"W10=","stderr":""}`)
 	if err := <-result; err != nil {

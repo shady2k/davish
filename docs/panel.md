@@ -47,11 +47,14 @@ identifies the bound host as local or SSH. A missing or incompatible handshake
 ends startup. The selected host, applet and connection lifetime are set by
 the launcher when it creates the socket.
 
-Finite requests carry a request ID and a typed operation. Davish accepts only
+Finite requests carry a request ID and a transport operation. An exec
+request supplies either argv or the command line rendered by Davish, and
+may include up to 1 MiB of stdin. The encoded arguments fit within one
+frame, with at most 64 KiB of command text. The reply separates exit
+status and output from refusal or transport failure. Davish accepts only
 the matching result or operation error. The launcher owns approval and
-execution, including their deadline. For a Services action or removal, the
-launcher must return cancellation when approval expires, reject confirmation
-after expiry and keep serving the frame. Davish waits for this result and
+execution, including their deadline. It returns cancellation when approval
+expires, rejects confirmation after expiry and keeps serving the frame. Davish waits for this result and
 holds the finite request slot while the action is pending. Refresh can send a
 new request after the action finishes or is cancelled. Short reads have an
 independent response watchdog. A timed-out HTTP read drains its reply before

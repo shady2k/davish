@@ -2,10 +2,10 @@
 import { cronApply, cronList, cronPlan, cronPreview, cronRuns } from '../../lib/api/cron'
 import type { CronChange, CronPlan } from '../../lib/api/cron'
 import { filesHome, filesStat } from '../../lib/api/files'
-import { hasRuntime } from '../../lib/api/runtime'
+import { hasHostBindings } from '../../lib/api/runtime'
 import { mockApply, mockList, mockPlan, mockPreview, mockRuns } from './mock'
 
-export const backend = hasRuntime
+export const backend = hasHostBindings
   ? {
       list: cronList,
       plan: cronPlan,

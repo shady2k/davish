@@ -72,6 +72,7 @@ export async function withSudo(
     await act()
     return true
   } catch (e) {
+    if (import.meta.env.MODE === 'panel') throw e
     const { code } = toUserError(e)
     if (code !== 'SUDO_PASSWORD_REQUIRED' && code !== 'SUDO_PASSWORD_WRONG') throw e
     if (!(await sudoPrompt.ask(serverID, command, terminal))) return false

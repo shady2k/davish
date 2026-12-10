@@ -42,8 +42,9 @@ type SaveOptions struct {
 // Expect identifies a version of a file. SFTP times have one-second
 // precision, so the size is compared too.
 type Expect struct {
-	ModTime int64 `json:"modTime"`
-	Size    int64 `json:"size"`
+	ModTime int64  `json:"modTime"`
+	Size    int64  `json:"size"`
+	Version string `json:"version,omitempty"`
 }
 
 // SaveResult is the saved file, and the backup made, if any.
@@ -57,6 +58,20 @@ type SaveResult struct {
 func (s *Service) Save(ctx context.Context, serverID, p string, data []byte, opts SaveOptions) (SaveResult, error) {
 	if err := CheckPath(p); err != nil {
 		return SaveResult{}, err
+	}
+	files, err := conn.FilesFor(s.conns, serverID)
+	if err != nil {
+		return SaveResult{}, err
+	}
+	if versioned, ok := files.(conn.VersionedFileOps); ok {
+		if opts.Expect == nil || opts.Expect.Version == "" {
+			return SaveResult{}, apperr.New(apperr.InvalidInput, "read the file before saving")
+		}
+		info, backupPath, err := versioned.Commit(ctx, p, data, opts.Expect.Version, opts.Backup)
+		if err != nil {
+			return SaveResult{}, mapErr("write", err)
+		}
+		return SaveResult{Entry: entryFromTransport(info), Backup: backupPath}, nil
 	}
 	var res SaveResult
 	if opts.Backup {
@@ -78,10 +93,6 @@ func (s *Service) Save(ctx context.Context, serverID, p string, data []byte, opt
 		}
 	}
 	if e := opts.Expect; e != nil {
-		files, err := conn.FilesFor(s.conns, serverID)
-		if err != nil {
-			return SaveResult{}, err
-		}
 		info, err := files.Write(ctx, p, data, conn.FileVersion{ModTime: e.ModTime, Size: e.Size})
 		if err != nil {
 			return SaveResult{}, mapErr("write", err)

@@ -6,6 +6,8 @@ import (
 	"context"
 	"strconv"
 	"strings"
+
+	"davish/internal/shellx"
 )
 
 // Status is the detail of one unit, from systemctl show.
@@ -45,14 +47,14 @@ func (s *Service) Status(ctx context.Context, serverID, unit string) (Status, er
 		return Status{}, err
 	}
 	args := []string{"show", unit, "--no-pager", "-p", strings.Join(statusProps, ",")}
-	res, err := s.readStatus(ctx, serverID, unit, args)
+	res, err := s.run.Run(ctx, serverID, app, shellx.Cmd("systemctl", args...))
 	if err != nil {
 		return Status{}, err
 	}
 	if err := checkExit(res); err != nil {
 		return Status{}, err
 	}
-	up, err := s.readUptime(ctx, serverID)
+	up, err := s.run.Run(ctx, serverID, app, shellx.Cmd("cat", "/proc/uptime"))
 	if err != nil {
 		return Status{}, err
 	}

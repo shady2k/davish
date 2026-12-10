@@ -234,7 +234,7 @@ func (s *Service) Clean(ctx context.Context, serverID, id, command string) error
 		return apperr.New(apperr.InvalidInput, "cleanup does not match what was confirmed")
 	}
 	// A prune of years of images can outlast the default deadline.
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	ctx, cancel := audit.WithCommandTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	var res audit.Result
 	var err error

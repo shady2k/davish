@@ -18,30 +18,32 @@ import (
 	"unicode/utf8"
 
 	"davish/internal/apperr"
+	"davish/internal/audit"
 	"davish/internal/conn"
 )
 
 const (
-	bridgeVersion = "davish-panel-v4"
-	execOp        = "exec"
-	systemdAct    = "systemd.act"
-	systemdRemove = "systemd.remove"
-	maxFrame      = 2 << 20
-	// Keep draining briefly after an HTTP timeout. This adapter serializes
-	// concurrent finite exchanges, so retire the socket if this expires.
-	execReplyTimeout = panelBindingTimeout + 5*time.Second
+	bridgeVersion      = "davish-panel-v4"
+	execOp             = "exec"
+	maxFrame           = 2 << 20
+	readRequestTimeout = 30 * time.Second
+	// Give the launcher time to present and resolve a human confirmation,
+	// while bounding the wait if the launcher never sends a final reply.
+	approvalRequestTimeout = 15 * time.Minute
 )
 
 type bridge struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	wire     net.Conn
-	frames   chan []byte
 	done     chan struct{}
 	slot     chan struct{}
 	local    bool // authenticated launcher identifies the selected host
 	nextID   atomic.Uint32
 	writeMu  sync.Mutex
+	replyMu  sync.Mutex
+	replyID  uint32
+	reply    chan []byte
 	streamMu sync.Mutex
 	streams  map[uint32]*activeStream
 }
@@ -58,7 +60,7 @@ func openBridge(ctx context.Context, cancel context.CancelFunc, socket, token st
 		return nil, errors.New("could not connect to the panel bridge")
 	}
 	b := &bridge{
-		ctx: ctx, cancel: cancel, wire: wire, frames: make(chan []byte, 1),
+		ctx: ctx, cancel: cancel, wire: wire,
 		done: make(chan struct{}), slot: make(chan struct{}, 1),
 		streams: make(map[uint32]*activeStream),
 	}
@@ -130,11 +132,7 @@ func (b *bridge) authenticate(scan *bufio.Scanner, token string) error {
 func (b *bridge) receive(scan *bufio.Scanner) {
 	defer close(b.done)
 	defer b.wire.Close() //nolint:errcheck // no more exchanges
-	defer func() {
-		if !errors.Is(scan.Err(), os.ErrDeadlineExceeded) {
-			b.cancel()
-		}
-	}()
+	defer b.cancel()
 	for scan.Scan() {
 		frame := scan.Bytes()
 		var head struct {
@@ -145,10 +143,9 @@ func (b *bridge) receive(scan *bufio.Scanner) {
 			return
 		}
 		switch head.Op {
-		case execOp:
-			select {
-			case b.frames <- bytes.Clone(frame):
-			default:
+		case execOp, "file.home", "file.stat", "file.lstat", "file.list", "file.read",
+			"file.readlink", "file.write", "file.access", "file.mkdir", "file.rename":
+			if !b.receiveReply(head.ID, frame) {
 				return
 			}
 		case "stream.data", "stream.end":
@@ -161,6 +158,22 @@ func (b *bridge) receive(scan *bufio.Scanner) {
 	}
 }
 
+// Finite IDs increase in dispatch order under slot. Ignore replies for
+// exchanges that have already released it, even if another reply is pending.
+func (b *bridge) receiveReply(id uint32, frame []byte) bool {
+	b.replyMu.Lock()
+	defer b.replyMu.Unlock()
+	if id != 0 && (id < b.replyID || (id == b.replyID && b.reply == nil)) {
+		return true
+	}
+	select {
+	case b.reply <- bytes.Clone(frame):
+		return true
+	default:
+		return false
+	}
+}
+
 func (b *bridge) nextRequestID() uint32 {
 	id := b.nextID.Add(1)
 	if id == 0 {
@@ -169,9 +182,12 @@ func (b *bridge) nextRequestID() uint32 {
 	return id
 }
 
-func (b *bridge) send(frame any) error {
+func (b *bridge) send(ctx context.Context, frame any) error {
 	b.writeMu.Lock()
 	defer b.writeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if b.wire.SetWriteDeadline(time.Now().Add(5*time.Second)) != nil ||
 		json.NewEncoder(b.wire).Encode(frame) != nil {
 		b.cancel()
@@ -211,90 +227,106 @@ func bridgeOffline() error {
 	return apperr.New(apperr.ConnNotConnected, "panel connection lost")
 }
 
-type execRequest struct {
-	Op     string `json:"op"`
-	ID     uint32 `json:"id"`
-	Action string `json:"action"`
-	Args   any    `json:"args"`
+type finiteRequest struct {
+	Op   string `json:"op"`
+	ID   uint32 `json:"id"`
+	Args any    `json:"args"`
 }
 
-func (b *bridge) exec(ctx context.Context, action string, args any) (conn.ExecResult, error) {
+// The audit marker selects a local wait budget. The launcher classifies
+// the actual command and owns authorization independently.
+func (r finiteRequest) timeout(ctx context.Context) time.Duration {
+	switch r.Op {
+	case execOp:
+		if audit.IsChanging(ctx) {
+			return approvalRequestTimeout
+		}
+	case "file.write", "file.mkdir", "file.rename":
+		return approvalRequestTimeout
+	}
+	return readRequestTimeout
+}
+
+func (b *bridge) exec(ctx context.Context, args execArguments) (conn.ExecResult, error) {
+	var result conn.ExecResult
+	err := b.request(ctx, finiteRequest{Op: execOp, Args: args}, func(frame []byte, id uint32) error {
+		var err error
+		result, err = b.execResult(frame, id)
+		return err
+	})
+	if err != nil {
+		return conn.ExecResult{}, err
+	}
+	return result, nil
+}
+
+func (b *bridge) request(ctx context.Context, request finiteRequest, decode func([]byte, uint32) error) error {
+	ctx, cancel := context.WithTimeout(ctx, request.timeout(ctx))
+	defer cancel()
+
 	select {
 	case b.slot <- struct{}{}:
 	case <-ctx.Done():
-		return conn.ExecResult{}, ctx.Err()
+		return ctx.Err()
 	case <-b.ctx.Done():
-		return conn.ExecResult{}, bridgeOffline()
+		return bridgeOffline()
 	case <-b.done:
-		return conn.ExecResult{}, bridgeOffline()
+		return bridgeOffline()
+	}
+	defer func() { <-b.slot }()
+
+	request.ID = b.nextRequestID()
+	if request.ID == 0 {
+		return bridgeOffline()
+	}
+	frame, err := b.exchange(ctx, request)
+	if err != nil {
+		return err
 	}
 	if err := ctx.Err(); err != nil {
-		<-b.slot
-		return conn.ExecResult{}, err
+		return err
 	}
-	type reply struct {
-		result conn.ExecResult
-		err    error
-	}
-	result := make(chan reply, 1)
-	// Keep the slot until the reply has been consumed, even when its HTTP
-	// request has ended. The next caller cannot see the late frame.
-	go func() {
-		defer func() { <-b.slot }()
-		id := b.nextRequestID()
-		if id == 0 {
-			result <- reply{err: bridgeOffline()}
-			return
-		}
-		res, err := b.exchange(ctx, execRequest{execOp, id, action, args})
-		result <- reply{res, err}
-	}()
-	select {
-	case <-ctx.Done():
-		return conn.ExecResult{}, ctx.Err()
-	case r := <-result:
-		if err := ctx.Err(); err != nil {
-			return conn.ExecResult{}, err
-		}
-		return r.result, r.err
-	}
+	return decode(frame, request.ID)
 }
 
-func (b *bridge) exchange(ctx context.Context, request execRequest) (conn.ExecResult, error) {
+func (b *bridge) exchange(ctx context.Context, request finiteRequest) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
-		return conn.ExecResult{}, err
+		return nil, err
 	}
 	select {
 	case <-b.ctx.Done():
-		return conn.ExecResult{}, bridgeOffline()
+		return nil, bridgeOffline()
 	case <-b.done:
-		return conn.ExecResult{}, bridgeOffline()
+		return nil, bridgeOffline()
 	default:
 	}
-	if err := b.send(request); err != nil {
-		return conn.ExecResult{}, err
-	}
-	// The launcher owns the deadline for approval and execution. The
-	// short read watchdog must never cut the bridge during confirmation.
-	var deadline <-chan time.Time
-	if request.Action != systemdAct && request.Action != systemdRemove {
-		timer := time.NewTimer(execReplyTimeout)
-		defer timer.Stop()
-		deadline = timer.C
+	reply := make(chan []byte, 1)
+	b.replyMu.Lock()
+	b.replyID, b.reply = request.ID, reply
+	b.replyMu.Unlock()
+	defer func() {
+		b.replyMu.Lock()
+		b.reply = nil
+		b.replyMu.Unlock()
+	}()
+	if err := b.send(ctx, request); err != nil {
+		return nil, err
 	}
 	select {
 	case <-b.ctx.Done():
-		return conn.ExecResult{}, bridgeOffline()
+		return nil, bridgeOffline()
 	case <-b.done:
-		return conn.ExecResult{}, bridgeOffline()
-	case <-deadline:
-		// Finite dispatch has stopped responding. Retire the wire but
-		// keep HTTP available to show the existing connection error.
-		_ = b.wire.SetReadDeadline(time.Now())
-		<-b.done
-		return conn.ExecResult{}, bridgeOffline()
-	case frame := <-b.frames:
-		return b.execResult(frame, request.ID)
+		return nil, bridgeOffline()
+	case <-ctx.Done():
+		if request.Op == execOp {
+			_ = b.send(context.WithoutCancel(ctx), struct {
+				Op string `json:"op"`
+				ID uint32 `json:"id"`
+			}{"exec.cancel", request.ID})
+		}
+		return nil, ctx.Err()
+	case frame := <-reply:
+		return frame, nil
 	}
 }
 
@@ -331,7 +363,7 @@ func operationError(code string) error {
 	case "disconnected":
 		return bridgeOffline()
 	case "policy_denied":
-		return apperr.New(apperr.FSPermissionDenied, "panel host refused the operation")
+		return apperr.New(apperr.PanelPolicyDenied, "panel host refused the operation")
 	case "unsupported_operation":
 		return conn.ErrUnsupported
 	case "output_truncated":

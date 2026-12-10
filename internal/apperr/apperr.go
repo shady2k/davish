@@ -38,6 +38,7 @@ const (
 	// that runs on this computer and the user has not confirmed it (ADR 0031).
 	ConnProxyUnconfirmed  Code = "CONN_PROXY_UNCONFIRMED"
 	TermClosed            Code = "TERM_CLOSED"
+	PanelPolicyDenied     Code = "PANEL_POLICY_DENIED"
 	FSPermissionDenied    Code = "FS_PERMISSION_DENIED"
 	FSExists              Code = "FS_EXISTS"
 	FSTooLarge            Code = "FS_TOO_LARGE"

@@ -4032,6 +4032,7 @@ const vi = {
       'SSH agent không ký đăng nhập: nó từ chối, hoặc đóng kết nối trong lúc chờ bạn xác nhận khóa. Hãy tìm hộp xác nhận của nó (nếu không hiện gì, có thể agent không nhận ra Davish), xem log của chính agent, rồi kết nối lại.',
     CONN_PROXY_UNCONFIRMED: 'Lệnh proxy chưa được xác nhận.',
     TERM_CLOSED: 'Phiên terminal đã đóng.',
+    PANEL_POLICY_DENIED: 'Máy chủ đã từ chối thao tác này.',
     FS_PERMISSION_DENIED: 'Không có quyền truy cập.',
     FS_EXISTS: 'Đã có file hoặc thư mục trùng tên.',
     FS_TOO_LARGE: 'File quá lớn để mở trực tiếp. Hãy tải về.',

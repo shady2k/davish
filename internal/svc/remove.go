@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"davish/internal/apperr"
-	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -115,13 +114,6 @@ func (s *Service) Remove(ctx context.Context, serverID, unit, command string) er
 	}
 	if plan.Command != command {
 		return apperr.New(apperr.FSStale, "the unit changed since the removal was confirmed")
-	}
-	if s.transport != nil {
-		res, err := s.exec(ctx, serverID, conn.SystemdRemove{Unit: plan.Unit, Mode: plan.Mode, File: plan.File, Triggers: append([]string{}, plan.Triggers...)})
-		if err != nil {
-			return err
-		}
-		return checkExit(res)
 	}
 	res, err := s.run.RunLine(ctx, serverID, app, command)
 	if err != nil {

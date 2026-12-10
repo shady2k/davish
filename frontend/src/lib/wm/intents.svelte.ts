@@ -1,7 +1,9 @@
 // How one app opens another (.claude/docs/ARCHITECTURE.md §5.2), without apps
 // importing the registry that imports them.
 import type { LogSource } from '../api/logs'
-import { t } from '../i18n'
+import { lang, t } from '../i18n'
+import { terminalActionUnavailable } from '../i18n/panel'
+import { notifications } from '../stores/notifications.svelte'
 import { servers } from '../stores/servers.svelte'
 import { sqliteFiles } from '../stores/sqliteFiles.svelte'
 import { wm } from './windowManager.svelte'
@@ -93,6 +95,7 @@ export function openTerminalAt(
   deploy?: string,
   run?: boolean,
 ) {
+  if (refusePanelTerminal(serverID)) return
   terminalRequests.list.push({ serverID, dir, input, deploy, run })
   focusTerminal(serverID)
 }
@@ -103,13 +106,28 @@ export function openTerminalAt(
  * several lines. Never for text built from a server's answer.
  */
 export function typeOwnCommand(serverID: string, command: string) {
+  if (refusePanelTerminal(serverID)) return
   terminalRequests.list.push({ serverID, input: command, own: true })
   focusTerminal(serverID)
 }
 
 /** Brings serverID's Terminal window to the front, opening one if needed. */
 export function focusTerminal(serverID: string) {
+  if (refusePanelTerminal(serverID)) return
   wm.openOrFocus('terminal', serverID, { title: t.apps.terminal, size: TERMINAL_SIZE })
+}
+
+function refusePanelTerminal(serverID: string): boolean {
+  if (import.meta.env.MODE !== 'panel') return false
+  notifications.add({
+    id: 'panel-terminal-unavailable',
+    serverID,
+    level: 'warn',
+    title: t.apps.terminal,
+    body: terminalActionUnavailable[lang],
+    at: Date.now(),
+  })
+  return true
 }
 
 export interface EditorRequest {

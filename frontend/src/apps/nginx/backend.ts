@@ -26,7 +26,7 @@ import {
   type SiteEdit,
   type TogglePlan,
 } from '../../lib/api/nginx'
-import { hasRuntime } from '../../lib/api/runtime'
+import { hasHostBindings } from '../../lib/api/runtime'
 import {
   mockContainerFile,
   mockContainerList,
@@ -48,7 +48,7 @@ import {
   mockToggle,
 } from './mock'
 
-export const backend = hasRuntime
+export const backend = hasHostBindings
   ? {
       list: nginxList,
       planToggle: nginxPlanToggle,

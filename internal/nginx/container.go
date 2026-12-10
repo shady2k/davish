@@ -180,7 +180,7 @@ func containerSites(etc, data *tree, c container) []Site {
 // Without a way to root the refusal stays in the result; sudo's own
 // errors, such as SUDO_PASSWORD_REQUIRED, reach the UI to ask.
 func (s *Service) docker(ctx context.Context, serverID, line string) (audit.Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, containerTimeout)
+	ctx, cancel := audit.WithCommandTimeout(ctx, containerTimeout)
 	defer cancel()
 	res, err := s.run.RunLine(ctx, serverID, app, line)
 	if errors.Is(err, context.DeadlineExceeded) {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"davish/internal/apperr"
+	"davish/internal/audit"
 	"davish/internal/shellx"
 )
 
@@ -108,7 +109,7 @@ func (s *Service) Overview(ctx context.Context, serverID, mount, token string) (
 		return Overview{}, apperr.New(apperr.InvalidInput, "mount must be an absolute path")
 	}
 	mount = path.Clean(mount)
-	ctx, cancel := context.WithTimeout(ctx, 3*overviewTimeout)
+	ctx, cancel := audit.WithCommandTimeout(ctx, 3*overviewTimeout)
 	defer cancel()
 	defer s.track(token, cancel)()
 	// As root when sudo needs no password or the session has it, so that

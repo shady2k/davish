@@ -4,6 +4,10 @@ Notable changes to Davish, in English. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed
+- **Embedded panel**: Logs searches and pages through the host history, actions can wait for host approval, and Overwrite checks the current file version.
+- **Editor saves** keep changes typed during a pending save and allow another attempt after the host declines a save.
+
 ### Added
 - **Embeddable Services**: a launcher can display the read-only Services module for one local or SSH host using the [panel bridge](docs/panel.md).
 

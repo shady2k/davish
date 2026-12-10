@@ -166,7 +166,7 @@
   /** Searches the whole history of the source on the server. */
   function searchHistory() {
     const q = query.trim()
-    if (inPanel || !source || !q || !connected) return
+    if (!source || !q || !connected) return
     history = { source, query: q }
   }
 
@@ -331,8 +331,8 @@
       <button
         type="button"
         class="all"
-        title={inPanel ? t.errors.PLATFORM_UNSUPPORTED : t.logs.history.hint}
-        disabled={inPanel || !connected}
+        title={t.logs.history.hint}
+        disabled={!connected}
         onclick={searchHistory}
       >
         <Icon name="search" size={11} strokeWidth={2.4} />

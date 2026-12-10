@@ -16,7 +16,7 @@ import {
   gitRun,
   gitStatus,
 } from '../../lib/api/git'
-import { hasRuntime } from '../../lib/api/runtime'
+import { hasHostBindings } from '../../lib/api/runtime'
 import {
   mockBranches,
   mockClone,
@@ -35,7 +35,7 @@ import {
   mockStatus,
 } from './mock'
 
-export const backend = hasRuntime
+export const backend = hasHostBindings
   ? {
       find: gitFind,
       status: gitStatus,

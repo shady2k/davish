@@ -5,48 +5,6 @@ import (
 	"io"
 )
 
-// ExecAction is a typed request understood by a launcher-owned host.
-type ExecAction interface{ execAction() }
-
-// SystemdListUnits requests systemd service units in a known format.
-type SystemdListUnits struct {
-	Format string `json:"format"`
-}
-
-// SystemdStatus reads the current state of one unit.
-type SystemdStatus struct {
-	Unit string `json:"unit"`
-}
-
-// SystemdUptime reads the uptime of the host that owns systemd.
-type SystemdUptime struct{}
-
-// SystemdJournal reads recent journal entries for one unit.
-type SystemdJournal struct {
-	Unit string `json:"unit"`
-}
-
-// SystemdAct requests a named action on one unit.
-type SystemdAct struct {
-	Unit   string `json:"unit"`
-	Action string `json:"action"`
-}
-
-// SystemdRemove requests removal conditional on the observed unit state.
-type SystemdRemove struct {
-	Unit     string   `json:"unit"`
-	Mode     string   `json:"mode"`
-	File     string   `json:"file"`
-	Triggers []string `json:"triggers"`
-}
-
-func (SystemdListUnits) execAction() {}
-func (SystemdStatus) execAction()    {}
-func (SystemdUptime) execAction()    {}
-func (SystemdJournal) execAction()   {}
-func (SystemdAct) execAction()       {}
-func (SystemdRemove) execAction()    {}
-
 // StreamAction selects a long-running operation on the same bound host.
 type StreamAction interface{ streamAction() }
 

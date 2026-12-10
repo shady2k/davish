@@ -5,36 +5,36 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"davish/internal/apperr"
+	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/svc"
 )
 
 func TestHTTPDeadlineDiscardsLateReplyAndAllowsRefresh(t *testing.T) {
 	b, peer := servePeer(t, bridgeVersion)
 	t.Cleanup(func() { _ = peer.Close() })
-	panel := &panel{host: "host", module: services, origin: testOrigin, bindings: serviceBindings(svc.NewWithTransport(b.transportSource()), panelHostID)}
+	p := &panel{host: "host", module: services, origin: testOrigin}
 	server := httptest.NewUnstartedServer(nil)
 	server.Config.BaseContext = func(net.Listener) context.Context { return b.ctx }
-	content := panel.handler(server.Listener.Addr().String(), "/one/", []byte("page"), fstest.MapFS{})
-	deadline := make(chan struct{})
+	bindHost(p, b.transportSource(), nil)
+	content := p.handler(server.Listener.Addr().String(), "/one/", []byte("page"), fstest.MapFS{})
 	var count atomic.Int32
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/one/api/bindings/ServicesList" && count.Add(1) == 1 {
 			ctx, cancel := context.WithDeadlineCause(r.Context(), time.Now().Add(300*time.Millisecond), context.DeadlineExceeded)
 			defer cancel()
 			content.ServeHTTP(w, r.WithContext(ctx))
-			close(deadline)
 			return
 		}
 		content.ServeHTTP(w, r)
@@ -59,15 +59,27 @@ func TestHTTPDeadlineDiscardsLateReplyAndAllowsRefresh(t *testing.T) {
 	_ = root.Body.Close()
 	replies := make(chan error, 1)
 	go func() {
-		reader := bufio.NewReader(peer)
-		for i, name := range []string{"stale.service", "fresh.service"} {
-			if _, err := reader.ReadString('\n'); err != nil {
+		dec, enc := json.NewDecoder(peer), json.NewEncoder(peer)
+		for _, want := range []struct {
+			Op string
+			ID uint32
+		}{{execOp, 1}, {"exec.cancel", 1}, {execOp, 2}} {
+			var frame struct {
+				Op string
+				ID uint32
+			}
+			if err := dec.Decode(&frame); err != nil {
 				replies <- err
 				return
 			}
-			<-deadline
+			if frame != want {
+				replies <- errors.New("unexpected request during refresh")
+				return
+			}
+		}
+		for i, name := range []string{"stale.service", "fresh.service"} {
 			resp := map[string]any{"op": execOp, "id": i + 1, "exit": 0, "stderr": "", "stdout": []byte(`[{"unit":"` + name + `"}]`)}
-			if err := json.NewEncoder(peer).Encode(resp); err != nil {
+			if err := enc.Encode(resp); err != nil {
 				replies <- err
 				return
 			}
@@ -97,94 +109,156 @@ func TestHTTPDeadlineDiscardsLateReplyAndAllowsRefresh(t *testing.T) {
 	}
 }
 
-func TestHTTPRefreshReportsLostBridgeWhenPeerNeverReplies(t *testing.T) {
-	socket, token, peers := listen(t, bridgeVersion)
-	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
-	defer cancel()
-	ready := make(chan string, 1)
-	stopped := make(chan error, 1)
-	go func() {
-		stopped <- Serve(ctx, "host", services, testOrigin, "", socket, token,
-			fstest.MapFS{"panel.html": {Data: []byte("page")}}, func(url string) error {
-				ready <- url
-				return nil
-			})
-	}()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-stopped; err != nil {
-			t.Error(err)
-		}
-	})
-	var root string
-	select {
-	case root = <-ready:
-	case <-ctx.Done():
-		t.Fatal("panel did not start")
-	}
-	peer := <-peers
-	t.Cleanup(func() { _ = peer.Close() })
-	if err := peer.SetDeadline(time.Time{}); err != nil {
-		t.Fatal(err)
-	}
-	peerDone := make(chan error, 1)
-	go func() {
-		reader := bufio.NewReader(peer)
-		if _, err := reader.ReadString('\n'); err != nil {
-			peerDone <- err
-			return
-		}
-		// Leave the socket open without replying. A retry cannot send a
-		// second operation on this finite operation slot.
-		if _, err := reader.ReadByte(); err != nil {
-			peerDone <- err
-			return
-		}
-		peerDone <- errors.New("received a second operation on the same socket")
-	}()
+func TestDockerActionCanWaitForLauncherApproval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, launcher := pipeBridge(t)
+		ctx := b.ctx
+		p := &panel{module: "docker"}
+		bindHost(p, b.transportSource(), nil)
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/", strings.NewReader(`["panel","example","restart"]`))
+		rec := httptest.NewRecorder()
+		finished := make(chan struct{})
+		go func() {
+			defer close(finished)
+			p.callBinding(rec, req, "DockerAct")
+		}()
 
-	bootstrap, err := url.Parse(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	serverOrigin := bootstrap.Scheme + "://" + bootstrap.Host
-	get := func(path string, failure *apperr.Error) int {
-		t.Helper()
-		req, err := bindingRequest(ctx, root+path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Origin", serverOrigin)
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("GET %q: %v", path, errors.Unwrap(err))
-		}
-		defer res.Body.Close() //nolint:errcheck // test response
-		if failure != nil {
-			if err := json.NewDecoder(res.Body).Decode(failure); err != nil {
-				t.Fatalf("GET %q returned HTTP %d with invalid JSON: %v", path, res.StatusCode, err)
+		dec := json.NewDecoder(launcher)
+		reply := func(stdout string, wantAction bool) {
+			t.Helper()
+			var op struct {
+				Op   string
+				ID   uint32
+				Args execArguments
+			}
+			if err := dec.Decode(&op); err != nil || op.Op != execOp {
+				t.Fatalf("expected audited exec, got %+v, %v", op, err)
+			}
+			if wantAction {
+				if strings.Join(op.Args.Argv, " ") != "docker restart example" {
+					t.Fatalf("unexpected command: %v", op.Args.Argv)
+				}
+				// Advance the fake clock beyond the short request budget.
+				time.Sleep(41 * time.Second)
+				select {
+				case <-finished:
+					t.Fatalf("action ended while approval was pending: HTTP %d %s", rec.Code, rec.Body)
+				default:
+				}
+			}
+			if err := json.NewEncoder(launcher).Encode(map[string]any{
+				"op": execOp, "id": op.ID, "exit": 0, "stdout": stdout, "stderr": "",
+			}); err != nil {
+				t.Fatal(err)
 			}
 		}
-		return res.StatusCode
-	}
-	if status := get("", nil); status != http.StatusOK {
-		t.Fatalf("bootstrap HTTP %d", status)
-	}
-	for _, code := range []apperr.Code{apperr.CmdTimeout, apperr.ConnNotConnected, apperr.ConnNotConnected} {
-		var failure apperr.Error
-		status := get("api/bindings/ServicesList", &failure)
-		if status != http.StatusBadGateway || failure.Code != code {
-			t.Fatalf("wanted %s, got HTTP %d with %+v", code, status, failure)
+		reply("RG9ja2VyIHZlcnNpb24K", false)
+		reply("", true)
+		<-finished
+		if rec.Code != http.StatusOK {
+			t.Fatalf("action failed after approval: HTTP %d %s", rec.Code, rec.Body)
 		}
-		t.Logf("HTTP %d %s", status, failure.Code)
+		t.Logf("launcher replied after 41s; DockerAct returned HTTP %d", rec.Code)
+	})
+}
+
+func pipeBridge(t *testing.T) (*bridge, net.Conn) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	wire, launcher := net.Pipe()
+	b := &bridge{
+		ctx: ctx, cancel: cancel, wire: wire,
+		done: make(chan struct{}), slot: make(chan struct{}, 1),
 	}
-	select {
-	case err := <-peerDone:
-		if !errors.Is(err, io.EOF) {
-			t.Fatalf("peer received %v, want EOF", err)
-		}
-	case <-ctx.Done():
-		t.Fatal("bridge socket stayed open")
+	t.Cleanup(func() {
+		cancel()
+		_ = wire.Close()
+		_ = launcher.Close()
+	})
+	go b.receive(bufio.NewScanner(wire))
+	return b, launcher
+}
+
+func TestSilentLauncherReleasesFiniteSlot(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		changing bool
+		op       string
+		wait     time.Duration
+		want     error
+	}{
+		{"request cancellation", true, execOp, 0, context.Canceled},
+		{"read exec deadline", false, execOp, 30 * time.Second, context.DeadlineExceeded},
+		{"exec approval deadline", true, execOp, 15 * time.Minute, context.DeadlineExceeded},
+		{"file approval deadline", false, "file.mkdir", 15 * time.Minute, context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b, launcher := pipeBridge(t)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if tc.changing {
+					ctx = audit.Changing(ctx)
+				}
+				dispatch := func(ctx context.Context, op string) <-chan error {
+					done := make(chan error, 1)
+					go func() {
+						if op == "file.mkdir" {
+							done <- (panelFilesystem{panelFiles{b}, ctx}).Mkdir("/example")
+							return
+						}
+						_, err := b.Exec(ctx, conn.ExecRequest{Argv: []string{"systemctl", "list-units"}})
+						done <- err
+					}()
+					return done
+				}
+				reader := bufio.NewReader(launcher)
+				read := func(wantOp string, wantID uint32) {
+					t.Helper()
+					var frame struct {
+						Op string
+						ID uint32
+					}
+					line, err := reader.ReadBytes('\n')
+					if err != nil {
+						t.Fatalf("read %s id %d: %v", wantOp, wantID, err)
+					}
+					if err := json.Unmarshal(line, &frame); err != nil || frame.Op != wantOp || frame.ID != wantID {
+						t.Fatalf("wanted %s id %d, got %s (%v)", wantOp, wantID, line, err)
+					}
+				}
+				first := dispatch(ctx, tc.op)
+				read(tc.op, 1)
+				if tc.wait == 0 {
+					cancel()
+				} else {
+					time.Sleep(tc.wait + time.Second)
+				}
+				// The launcher never sends a final response for request 1.
+				_ = launcher.SetReadDeadline(time.Now().Add(time.Second))
+				if tc.op == execOp {
+					read("exec.cancel", 1)
+				}
+				synctest.Wait()
+				select {
+				case err := <-first:
+					if !errors.Is(err, tc.want) {
+						t.Fatalf("first request: got %v, want %v", err, tc.want)
+					}
+				default:
+					t.Fatal("first request is still waiting for the launcher")
+				}
+				second := dispatch(t.Context(), execOp)
+				read("exec", 2)
+				if err := json.NewEncoder(launcher).Encode(map[string]any{"op": execOp, "id": 2, "exit": 0, "stdout": "", "stderr": ""}); err != nil {
+					t.Fatal(err)
+				}
+				if err := <-second; err != nil {
+					t.Fatalf("next short request: %v", err)
+				}
+				t.Logf("request 1 returned %v; request 2 succeeded on the same wire", tc.want)
+			})
+		})
 	}
 }
 
@@ -192,7 +266,7 @@ func bindingRequest(ctx context.Context, target string) (*http.Request, error) {
 	if strings.HasSuffix(target, "/") {
 		return http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader("[]"))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(`["panel"]`))
 	if err == nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

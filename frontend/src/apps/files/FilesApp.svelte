@@ -17,7 +17,7 @@
     type SearchMode,
     type SearchResult,
   } from '../../lib/api/files'
-  import { hasRuntime } from '../../lib/api/runtime'
+  import { hasHostBindings, hasRuntime } from '../../lib/api/runtime'
   import { withSudo } from '../../lib/stores/sudoPrompt.svelte'
   import ConfirmCommand from '../../lib/ui/ConfirmCommand.svelte'
   import {
@@ -272,7 +272,7 @@
     try {
       const entries =
         preloaded ??
-        (!hasRuntime
+        (!hasHostBindings
           ? mockList(path)
           : await listUnder(path, trees, {
               list: (dir) => filesList(id, dir),
@@ -326,7 +326,7 @@
 
   async function start() {
     try {
-      home = hasRuntime ? await filesHome(win.serverID) : mockHome
+      home = hasHostBindings ? await filesHome(win.serverID) : mockHome
     } catch (e) {
       error = toUserError(e).message
       return
@@ -499,7 +499,7 @@
       return
     }
     try {
-      const result = hasRuntime
+      const result = hasHostBindings
         ? await filesSearch(win.serverID, { dir: from, query: q, mode, matchCase }, token)
         : mockSearch(from, q, mode, matchCase)
       if (found?.token === token) found = { ...found, result }
@@ -510,13 +510,13 @@
 
   /** Stops a running server search and drops its results. */
   function endSearch() {
-    if (found && found.result === null && hasRuntime) void filesCancelSearch(found.token)
+    if (found && found.result === null && hasHostBindings) void filesCancelSearch(found.token)
     found = null
   }
 
   function stopSearch() {
     if (!found || found.result !== null) return
-    if (hasRuntime) void filesCancelSearch(found.token)
+    if (hasHostBindings) void filesCancelSearch(found.token)
     found = { ...found, error: t.files.searchStopped }
   }
 
@@ -533,7 +533,9 @@
       return
     }
     try {
-      const dir = hasRuntime ? (await filesStat(win.serverID, hit.path)).dir : mockIsDir(hit.path)
+      const dir = hasHostBindings
+        ? (await filesStat(win.serverID, hit.path)).dir
+        : mockIsDir(hit.path)
       if (dir) await go(hit.path)
       else openFile(hit.path)
     } catch (e) {

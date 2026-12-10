@@ -14,7 +14,7 @@
     logsCancelSearch,
     logsSearch,
   } from '../../lib/api/logs'
-  import { hasRuntime } from '../../lib/api/runtime'
+  import { hasHostBindings } from '../../lib/api/runtime'
   import { t } from '../../lib/i18n'
   import Empty from '../../lib/ui/Empty.svelte'
   import Icon from '../../lib/ui/Icon.svelte'
@@ -56,7 +56,7 @@
     const mine = searchToken()
     token = mine
     try {
-      const r = hasRuntime
+      const r = hasHostBindings
         ? await logsSearch(serverID, source, { query, matchCase }, mine)
         : mockLogSearch(demoLines, query, matchCase)
       if (token === mine) result = r
@@ -68,7 +68,7 @@
   }
 
   function cancel() {
-    if (token && hasRuntime) void logsCancelSearch(token)
+    if (token && hasHostBindings) void logsCancelSearch(token)
     token = ''
   }
 
@@ -89,7 +89,7 @@
     paging = true
     pageError = ''
     try {
-      const p = hasRuntime
+      const p = hasHostBindings
         ? await logsAround(serverID, source.target, from, PAGE)
         : mockAround(demoLines, from, PAGE)
       page = { ...p, from, target }

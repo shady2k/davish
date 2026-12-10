@@ -9,6 +9,7 @@ import './lib/styles/controls.css'
 import { mount } from 'svelte'
 import { get, writable } from 'svelte/store'
 
+import { installPanelBindings } from './lib/api/panel'
 import { lang, loadLang, t } from './lib/i18n'
 import { ollamaUnavailable, systemdUnavailable } from './lib/i18n/panel'
 import { launcherTheme, type PanelTheme } from './panelTheme'
@@ -54,6 +55,7 @@ try {
   await loadLang()
   document.documentElement.lang = lang
   document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
+  installPanelBindings()
   const { getApp, loadApp } = await import('./apps/registry')
   const app = getApp(module)
   if (!app) throw new Error('module unavailable')
