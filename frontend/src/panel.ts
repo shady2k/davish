@@ -9,9 +9,8 @@ import './lib/styles/controls.css'
 import { mount } from 'svelte'
 import { get, writable } from 'svelte/store'
 
-import type { Unit } from './lib/api/services'
 import { lang, loadLang, t } from './lib/i18n'
-import { systemdUnavailable } from './lib/i18n/panel'
+import { ollamaUnavailable, systemdUnavailable } from './lib/i18n/panel'
 import { launcherTheme, type PanelTheme } from './panelTheme'
 
 async function read<T>(path: string): Promise<T> {
@@ -28,6 +27,7 @@ interface Bootstrap {
   module: string
   parentOrigin: string
   theme?: PanelTheme
+  unavailable?: 'ollama-dial'
 }
 
 const theme = writable<PanelTheme | undefined>()
@@ -49,7 +49,7 @@ window.addEventListener('message', (event) => {
 window.addEventListener('contextmenu', (event) => event.preventDefault(), { capture: true })
 
 try {
-  const { host, module, theme: initialTheme } = await bootstrap
+  const { host, module, theme: initialTheme, unavailable } = await bootstrap
   if (initialTheme) theme.set(initialTheme)
   await loadLang()
   document.documentElement.lang = lang
@@ -60,7 +60,7 @@ try {
   if (!get(theme)) theme.set(app.theme)
   const [{ default: Panel }, component] = await Promise.all([
     import('./Panel.svelte'),
-    loadApp(app),
+    unavailable ? Promise.resolve(undefined) : loadApp(app),
   ])
   document.title = app.label
   mount(Panel, {
@@ -69,10 +69,10 @@ try {
       app,
       component,
       theme,
+      unavailable: unavailable === 'ollama-dial' ? ollamaUnavailable[lang] : undefined,
       embedded: {
         host,
         systemdUnavailable: systemdUnavailable[lang],
-        listServices: () => read<Unit[]>('./api/services'),
       },
     },
   })

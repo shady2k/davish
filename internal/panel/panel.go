@@ -5,22 +5,42 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 
-	"davish/internal/audit"
 	"davish/internal/svc"
 )
 
-const services = "services"
+const (
+	services  = "services"
+	logModule = "logs"
+)
 
 // An origin must be a single CSP host source with a concrete scheme and host.
 var originPattern = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://[a-z0-9-]+(\.[a-z0-9-]+)*(:([1-9][0-9]{0,4}))?$`)
 
 type panel struct {
 	host, module, origin, theme string
-	services             *svc.Service
+	unavailable                 string
+	bindings                    map[string]binding
+	streams                     map[string]http.HandlerFunc
+}
+
+// Each factory mounts only the selected applet's binding surface.
+var modules = map[string]func(*panel, *bridge){
+	"monitor": mountMonitor,
+	"deploy":  mountDeploy,
+	"ollama": func(p *panel, _ *bridge) {
+		p.unavailable = "ollama-dial"
+	},
+	services: func(p *panel, b *bridge) {
+		p.bindings = serviceBindings(svc.NewWithOperations(b), p.host)
+	},
+	logModule: func(p *panel, b *bridge) {
+		p.streams = map[string]http.HandlerFunc{"LogsFollow": b.followLogs}
+	},
 }
 
 // Serve authenticates before announcing the one-use bootstrap URL. The
@@ -29,8 +49,8 @@ func Serve(ctx context.Context, host, module, origin, theme, socket, token strin
 	if strings.TrimSpace(host) == "" {
 		return errors.New("panel requires a host label")
 	}
-	// The only installed capability is the read-only services list.
-	if module != services {
+	mount, available := modules[module]
+	if !available {
 		return errors.New("module unavailable in the panel")
 	}
 	if !validOrigin(origin) {
@@ -45,7 +65,8 @@ func Serve(ctx context.Context, host, module, origin, theme, socket, token strin
 	if err != nil {
 		return err
 	}
-	p := panel{host: host, module: module, origin: origin, theme: theme, services: svc.New(audit.NewRunner(b, nil))}
+	p := panel{host: host, module: module, origin: origin, theme: theme}
+	mount(&p, b)
 	return p.serve(ctx, assets, ready)
 }
 

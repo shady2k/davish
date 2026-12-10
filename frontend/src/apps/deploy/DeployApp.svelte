@@ -4,7 +4,8 @@
   import { type DeployPlan, type DeploySpec, deployPlan } from '../../lib/api/deploy'
   import { toUserError } from '../../lib/api/errors'
   import { hasRuntime } from '../../lib/api/runtime'
-  import { t } from '../../lib/i18n'
+  import { lang, t } from '../../lib/i18n'
+  import { terminalActionUnavailable } from '../../lib/i18n/panel'
   import { servers } from '../../lib/stores/servers.svelte'
   import Empty from '../../lib/ui/Empty.svelte'
   import Icon from '../../lib/ui/Icon.svelte'
@@ -16,9 +17,10 @@
 
   let { win }: AppProps = $props()
   const w = t.deploy
+  const inPanel = import.meta.env.MODE === 'panel'
 
   const server = $derived(servers.list.find((s) => s.id === win.serverID))
-  const connected = $derived(server?.state === 'connected')
+  const connected = $derived(inPanel || server?.state === 'connected')
 
   type Page = 'source' | 'run' | 'domain' | 'review' | 'done'
   const PAGES: readonly Page[] = ['source', 'run', 'domain', 'review', 'done']
@@ -47,7 +49,7 @@
 
   // Where nginx keeps sites on this server.
   $effect(() => {
-    if (connected)
+    if (!inPanel && connected)
       untrack(() => void nginx.siteOptions(win.serverID).then((o) => (confD = o.confD)))
   })
 
@@ -96,13 +98,13 @@
     const i = PAGES.indexOf(page)
     if (page === 'domain') {
       try {
-        plan = hasRuntime ? await deployPlan(spec) : await mockPlan(spec)
+        plan = hasRuntime || inPanel ? await deployPlan(spec) : await mockPlan(spec)
       } catch (e) {
         error = toUserError(e).message
         return
       }
       dnsWarn = ''
-      if (ssl && spec.domains.length > 0) {
+      if (!inPanel && ssl && spec.domains.length > 0) {
         void nginx.planSSL(win.serverID, spec.domains, redirect).then((s) => {
           const off = s.dns.filter((d) => !d.ok).map((d) => d.name)
           dnsWarn = off.length ? w.dnsWarn(off.join(', ')) : ''
@@ -118,13 +120,13 @@
   }
 
   function start() {
-    if (!plan) return
+    if (inPanel || !plan) return
     openTerminalAt(win.serverID, undefined, plan.line)
     page = 'done'
   }
 
   function uninstall() {
-    if (plan) openTerminalAt(win.serverID, undefined, plan.uninstall)
+    if (!inPanel && plan) openTerminalAt(win.serverID, undefined, plan.uninstall)
   }
 </script>
 
@@ -285,7 +287,7 @@
           >
         {/if}
       {:else if page === 'review' && plan}
-        <p class="muted">{w.reviewBody}</p>
+        <p class="muted">{inPanel ? terminalActionUnavailable[lang] : w.reviewBody}</p>
         {#if dnsWarn}<p class="warn"><Icon name="warning" size={14} /> {dnsWarn}</p>{/if}
         {#each plan.steps as s, i (i)}
           <section class="step">
@@ -317,7 +319,11 @@
       {/if}
       <span class="spacer"></span>
       {#if page === 'review'}
-        <button type="button" class="btn btn-primary" onclick={start}>{w.start}</button>
+        <button type="button" class="btn btn-primary" disabled={inPanel} onclick={start}
+          >{w.start}</button
+        >
+        {#if inPanel}<button type="button" class="btn btn-danger" disabled>{w.uninstall}</button
+          >{/if}
       {:else if page === 'done'}
         <button type="button" class="btn" onclick={() => (page = 'review')}>{w.back}</button>
         <button type="button" class="btn btn-danger" onclick={uninstall}>{w.uninstall}</button>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { toUserError } from '../../lib/api/errors'
   import { type GPUProcess, type GPUProcessList, monitorGPUProcesses } from '../../lib/api/monitor'
-  import { hasRuntime } from '../../lib/api/runtime'
+  import { hasMonitorBackend } from '../../lib/api/monitor'
   import { formatBytes, formatPct } from '../../lib/format'
   import { t } from '../../lib/i18n'
   import Icon from '../../lib/ui/Icon.svelte'
@@ -42,7 +42,7 @@
     // One request at a time: the next waits for the previous to answer.
     const poll = async () => {
       try {
-        const next = hasRuntime ? await monitorGPUProcesses(id) : mockGpuProcesses()
+        const next = hasMonitorBackend ? await monitorGPUProcesses(id) : mockGpuProcesses()
         if (stopped) return
         list = next
         error = ''

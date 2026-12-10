@@ -254,11 +254,11 @@ func (s *Service) pump(id, kind string, st *stream, stdout, stderr io.Reader, su
 	readers.Add(2)
 	go func() {
 		defer readers.Done()
-		_ = readLines(stdout, add)
+		_ = ReadLines(stdout, add)
 	}()
 	go func() {
 		defer readers.Done()
-		_ = readLines(stderr, func(line string) {
+		_ = ReadLines(stderr, func(line string) {
 			if asRoot && sudo.RefusedPassword(line) {
 				s.mu.Lock()
 				st.refused = true

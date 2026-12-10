@@ -74,9 +74,7 @@
     const current = attempt()
     loading = true
     try {
-      const result = await (inPanel && embedded
-        ? embedded.listServices()
-        : backend.list(win.serverID))
+      const result = await backend.list(win.serverID)
       if (current()) {
         units = result
         error = ''
@@ -140,7 +138,7 @@
   ready={connected && units !== null}
   footer={t.services.count(shown.length)}
   {error}
-  detail={inPanel ? undefined : inspector}
+  detail={inspector}
   onrefresh={() => void refresh()}
 >
   {#snippet placeholder()}

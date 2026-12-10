@@ -59,6 +59,9 @@ type Options struct {
 	// Local reads the computer Davish runs on, for Watch(LocalID); nil
 	// reports it as unsupported.
 	Local LocalSource
+	// Remote opens a typed host-bound collector when the launcher owns
+	// the connection. The returned reader must unblock on ctx cancellation.
+	Remote func(context.Context) (io.ReadCloser, error)
 }
 
 // Service runs one collector per watched server.
@@ -198,6 +201,11 @@ func (s *Service) SetThresholds(th Thresholds) {
 // Watch starts emitting sysmon:tick for serverID until every Watch has a
 // matching Unwatch. The menu bar and each Monitor window watch separately.
 func (s *Service) Watch(serverID string) {
+	s.WatchContext(context.Background(), serverID)
+}
+
+// WatchContext ties a new collector to its caller's lifetime.
+func (s *Service) WatchContext(ctx context.Context, serverID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if w, ok := s.watchers[serverID]; ok {
@@ -209,13 +217,17 @@ func (s *Service) Watch(serverID string) {
 		}
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(ctx)
 	s.watchers[serverID] = &watcher{refs: 1, cancel: cancel}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		if serverID == LocalID {
 			s.runLocal(ctx)
+			return
+		}
+		if s.opts.Remote != nil {
+			s.runBound(ctx, serverID)
 			return
 		}
 		s.run(ctx, serverID)
@@ -321,6 +333,7 @@ func (s *Service) collect(ctx context.Context, serverID string, client *ssh.Clie
 	// Reading goes through a pipe this side can close: closing the session
 	// alone waits for the server, which may be in a 30s sleep.
 	pr, pw := io.Pipe()
+	defer pr.Close() //nolint:errcheck // unblocks the writer when parsing stops
 	go func() {
 		_, err := io.Copy(pw, stdout)
 		pw.CloseWithError(err) //nolint:errcheck,gosec // always nil
@@ -344,15 +357,33 @@ func (s *Service) collect(ctx context.Context, serverID string, client *ssh.Clie
 		}
 	}()
 
+	good, err = s.readSnapshots(serverID, pr)
+	if repaced.Load() {
+		return good, errRepace
+	}
+	return good, err
+}
+
+func (s *Service) runBound(ctx context.Context, serverID string) {
+	source, err := s.opts.Remote(ctx)
+	if err == nil {
+		_, err = s.readSnapshots(serverID, source)
+		_ = source.Close()
+	}
+	if err != nil && ctx.Err() == nil {
+		s.setStatus(serverID, &Status{ServerID: serverID, State: StateError, Message: err.Error()})
+	}
+}
+
+// readSnapshots runs the same parser and rate calculation for both
+// standalone SSH and the launcher-bound collector.
+func (s *Service) readSnapshots(serverID string, in io.Reader) (good int, _ error) {
 	s.resumeAlerts(serverID)
-	r := NewReader(pr)
+	r := NewReader(in)
 	var prev *Snapshot
 	bad := 0
 	for {
 		snap, err := r.Next()
-		if err != nil && repaced.Load() {
-			return good, errRepace
-		}
 		if errors.Is(err, io.EOF) {
 			return good, errors.New("collector output ended")
 		}
@@ -362,7 +393,6 @@ func (s *Service) collect(ctx context.Context, serverID string, client *ssh.Clie
 			// A server this collector cannot read (no /proc) prints empty
 			// snapshots for ever; give up rather than skip them in silence.
 			if bad++; good == 0 && bad >= maxFailures {
-				abort()
 				return good, fmt.Errorf("no readable snapshot: %w", err)
 			}
 			continue

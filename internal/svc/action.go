@@ -58,6 +58,13 @@ func (s *Service) Act(ctx context.Context, serverID, unit, action string) error 
 	if _, err := PlanAction(unit, action); err != nil {
 		return err
 	}
+	if s.operations != nil {
+		res, err := s.operations.ActOnUnit(ctx, unit, action)
+		if err != nil {
+			return err
+		}
+		return checkExit(res)
+	}
 	cmd := shellx.Cmd("systemctl", action, unit)
 	res, err := s.run.Run(ctx, serverID, app, cmd)
 	if err != nil {

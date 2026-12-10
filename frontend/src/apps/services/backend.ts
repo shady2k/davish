@@ -1,4 +1,5 @@
 // The service calls, or demo data in the plain browser preview.
+import { panelBinding } from '../../lib/api/panel'
 import { hasRuntime } from '../../lib/api/runtime'
 import {
   servicesAct,
@@ -19,7 +20,7 @@ import {
   mockStatus,
 } from './mock'
 
-export const backend = hasRuntime
+const standalone = hasRuntime
   ? {
       list: servicesList,
       status: servicesStatus,
@@ -39,3 +40,16 @@ export const backend = hasRuntime
       planRemove: (_serverID: string, unit: string) => mockPlanRemove(unit),
       remove: (_serverID: string, unit: string, _command: string) => mockRemove(unit),
     }
+
+export const backend: typeof standalone =
+  import.meta.env.MODE === 'panel'
+    ? {
+        list: () => panelBinding('ServicesList'),
+        status: (_serverID, unit) => panelBinding('ServicesStatus', unit),
+        journal: (_serverID, unit) => panelBinding('ServicesJournal', unit),
+        plan: (unit, action) => panelBinding('ServicesPlan', unit, action),
+        act: (_serverID, unit, action) => panelBinding('ServicesAct', unit, action),
+        planRemove: (_serverID, unit) => panelBinding('ServicesPlanRemove', unit),
+        remove: (_serverID, unit, command) => panelBinding('ServicesRemove', unit, command),
+      }
+    : standalone

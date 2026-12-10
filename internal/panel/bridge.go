@@ -12,30 +12,36 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"davish/internal/apperr"
 	"davish/internal/conn"
-	"davish/internal/svc"
 )
 
 const (
-	bridgeVersion = "davish-panel-v3"
-	listUnitsOp   = "systemd.list-units"
+	bridgeVersion = "davish-panel-v4"
+	execOp        = "exec"
 	maxFrame      = 2 << 20
-	// Keep draining briefly after an HTTP timeout. The protocol has no
-	// request ID, so the socket cannot carry another request if this expires.
-	listReplyTimeout = serviceListTimeout + 5*time.Second
+	// Keep draining briefly after an HTTP timeout. This adapter serializes
+	// concurrent finite exchanges, so retire the socket if this expires.
+	execReplyTimeout = panelBindingTimeout + 5*time.Second
 )
 
 type bridge struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	wire   net.Conn
-	frames chan []byte
-	done   chan struct{}
-	slot   chan struct{}
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wire     net.Conn
+	frames   chan []byte
+	done     chan struct{}
+	slot     chan struct{}
+	local    bool // authenticated launcher identifies the selected host
+	nextID   atomic.Uint32
+	writeMu  sync.Mutex
+	streamMu sync.Mutex
+	streams  map[uint32]*activeStream
 }
 
 func openBridge(ctx context.Context, cancel context.CancelFunc, socket, token string) (*bridge, error) {
@@ -52,6 +58,7 @@ func openBridge(ctx context.Context, cancel context.CancelFunc, socket, token st
 	b := &bridge{
 		ctx: ctx, cancel: cancel, wire: wire, frames: make(chan []byte, 1),
 		done: make(chan struct{}), slot: make(chan struct{}, 1),
+		streams: make(map[uint32]*activeStream),
 	}
 	context.AfterFunc(ctx, func() { _ = wire.Close() })
 	scan := bufio.NewScanner(wire)
@@ -94,37 +101,72 @@ func (b *bridge) authenticate(scan *bufio.Scanner, token string) error {
 		Token   string `json:"token"`
 	}{"hello", bridgeVersion, token}
 	var reply struct {
-		Op      string `json:"op"`
-		Version string `json:"version"`
+		Op       string `json:"op"`
+		Version  string `json:"version"`
+		HostKind string `json:"hostKind"`
 	}
 	if b.wire.SetDeadline(time.Now().Add(5*time.Second)) != nil ||
 		json.NewEncoder(b.wire).Encode(hello) != nil || !scan.Scan() ||
-		!decodeFrame(scan.Bytes(), &reply, "op", "version") || reply.Op != hello.Op || reply.Version != bridgeVersion ||
+		!decodeFrame(scan.Bytes(), &reply, "op", "version", "hostKind") || reply.Op != hello.Op || reply.Version != bridgeVersion ||
+		(reply.HostKind != "local" && reply.HostKind != "ssh") ||
 		b.wire.SetDeadline(time.Time{}) != nil {
 		return errors.New("panel bridge handshake requires " + bridgeVersion)
 	}
+	b.local = reply.HostKind == "local"
 	return nil
 }
 
 func (b *bridge) receive(scan *bufio.Scanner) {
 	defer close(b.done)
 	defer b.wire.Close() //nolint:errcheck // no more exchanges
-	for scan.Scan() {
-		select {
-		case b.frames <- bytes.Clone(scan.Bytes()):
-		case <-b.ctx.Done():
-			return
-		default:
+	defer func() {
+		if !errors.Is(scan.Err(), os.ErrDeadlineExceeded) {
 			b.cancel()
+		}
+	}()
+	for scan.Scan() {
+		frame := scan.Bytes()
+		var head struct {
+			Op string `json:"op"`
+			ID uint32 `json:"id"`
+		}
+		if json.Unmarshal(frame, &head) != nil {
+			return
+		}
+		switch head.Op {
+		case execOp:
+			select {
+			case b.frames <- bytes.Clone(frame):
+			default:
+				return
+			}
+		case "stream.data", "stream.end":
+			if !b.receiveStream(head.Op, head.ID, frame) {
+				return
+			}
+		default:
 			return
 		}
 	}
-	// When our exchange deadline retires the socket, keep HTTP available
-	// so the frame can display the connection error. Peer closure still
-	// ends the panel.
-	if !errors.Is(scan.Err(), os.ErrDeadlineExceeded) {
+}
+
+func (b *bridge) nextRequestID() uint32 {
+	id := b.nextID.Add(1)
+	if id == 0 {
 		b.cancel()
 	}
+	return id
+}
+
+func (b *bridge) send(frame any) error {
+	b.writeMu.Lock()
+	defer b.writeMu.Unlock()
+	if b.wire.SetWriteDeadline(time.Now().Add(5*time.Second)) != nil ||
+		json.NewEncoder(b.wire).Encode(frame) != nil {
+		b.cancel()
+		return bridgeOffline()
+	}
+	return nil
 }
 
 // decodeFrame rejects unknown, missing, null, and duplicate fields. The
@@ -158,23 +200,14 @@ func bridgeOffline() error {
 	return apperr.New(apperr.ConnNotConnected, "panel connection lost")
 }
 
-func (b *bridge) Transport(string) conn.Transport { return b }
-
-func (b *bridge) SFTP() conn.FileOps { return nil }
-
-func (b *bridge) Exec(ctx context.Context, req conn.ExecRequest) (conn.ExecResult, error) {
-	if req.Line != "" || req.Stdin != nil {
-		return conn.ExecResult{}, conn.ErrUnsupported
-	}
-	for _, format := range []svc.UnitFormat{svc.UnitsJSON, svc.UnitsPlain} {
-		if slices.Equal(req.Argv, svc.ListCommand(format).Args()) {
-			return b.listUnits(ctx, format)
-		}
-	}
-	return conn.ExecResult{}, conn.ErrUnsupported
+type execRequest struct {
+	Op     string `json:"op"`
+	ID     uint32 `json:"id"`
+	Action string `json:"action"`
+	Args   any    `json:"args"`
 }
 
-func (b *bridge) listUnits(ctx context.Context, format svc.UnitFormat) (conn.ExecResult, error) {
+func (b *bridge) exec(ctx context.Context, action string, args any) (conn.ExecResult, error) {
 	select {
 	case b.slot <- struct{}{}:
 	case <-ctx.Done():
@@ -197,7 +230,12 @@ func (b *bridge) listUnits(ctx context.Context, format svc.UnitFormat) (conn.Exe
 	// request has ended. The next caller cannot see the late frame.
 	go func() {
 		defer func() { <-b.slot }()
-		res, err := b.exchangeList(format)
+		id := b.nextRequestID()
+		if id == 0 {
+			result <- reply{err: bridgeOffline()}
+			return
+		}
+		res, err := b.exchange(execRequest{execOp, id, action, args})
 		result <- reply{res, err}
 	}()
 	select {
@@ -211,7 +249,7 @@ func (b *bridge) listUnits(ctx context.Context, format svc.UnitFormat) (conn.Exe
 	}
 }
 
-func (b *bridge) exchangeList(format svc.UnitFormat) (conn.ExecResult, error) {
+func (b *bridge) exchange(request execRequest) (conn.ExecResult, error) {
 	select {
 	case <-b.ctx.Done():
 		return conn.ExecResult{}, bridgeOffline()
@@ -219,53 +257,45 @@ func (b *bridge) exchangeList(format svc.UnitFormat) (conn.ExecResult, error) {
 		return conn.ExecResult{}, bridgeOffline()
 	default:
 	}
-	if err := b.wire.SetDeadline(time.Now().Add(listReplyTimeout)); err != nil {
-		b.cancel()
-		return conn.ExecResult{}, bridgeOffline()
+	if err := b.send(request); err != nil {
+		return conn.ExecResult{}, err
 	}
-	request := struct {
-		Op     string         `json:"op"`
-		Format svc.UnitFormat `json:"format"`
-	}{listUnitsOp, format}
-	if err := json.NewEncoder(b.wire).Encode(request); err != nil {
-		if errors.Is(err, os.ErrDeadlineExceeded) {
-			// The read deadline also expires. Keep the slot until the
-			// reader has closed the wire and published the loss.
-			<-b.done
-		} else {
-			b.cancel()
-		}
-		return conn.ExecResult{}, bridgeOffline()
-	}
+	timer := time.NewTimer(execReplyTimeout)
+	defer timer.Stop()
 	select {
 	case <-b.ctx.Done():
 		return conn.ExecResult{}, bridgeOffline()
 	case <-b.done:
 		return conn.ExecResult{}, bridgeOffline()
+	case <-timer.C:
+		// Finite dispatch has stopped responding. Retire the wire but
+		// keep HTTP available to show the existing connection error.
+		_ = b.wire.SetReadDeadline(time.Now())
+		<-b.done
+		return conn.ExecResult{}, bridgeOffline()
 	case frame := <-b.frames:
-		if err := b.wire.SetDeadline(time.Time{}); err != nil {
-			return conn.ExecResult{}, bridgeOffline()
-		}
-		return b.listResult(frame)
+		return b.execResult(frame, request.ID)
 	}
 }
 
-func (b *bridge) listResult(frame []byte) (conn.ExecResult, error) {
+func (b *bridge) execResult(frame []byte, id uint32) (conn.ExecResult, error) {
 	var success struct {
 		Op     string `json:"op"`
+		ID     uint32 `json:"id"`
 		Exit   int    `json:"exit"`
-		Stdout string `json:"stdout"`
-		Stderr string `json:"stderr"`
+		Stdout []byte `json:"stdout"`
+		Stderr []byte `json:"stderr"`
 	}
-	if decodeFrame(frame, &success, "op", "exit", "stdout", "stderr") &&
-		success.Op == listUnitsOp && success.Exit >= 0 && success.Exit <= 255 {
-		return conn.ExecResult{Exit: success.Exit, Stdout: []byte(success.Stdout), Stderr: []byte(success.Stderr)}, nil
+	if decodeFrame(frame, &success, "op", "id", "exit", "stdout", "stderr") &&
+		success.Op == execOp && success.ID == id && success.Exit >= 0 && success.Exit <= 255 {
+		return conn.ExecResult{Exit: success.Exit, Stdout: success.Stdout, Stderr: success.Stderr}, nil
 	}
 	var failure struct {
 		Op    string `json:"op"`
+		ID    uint32 `json:"id"`
 		Error string `json:"error"`
 	}
-	if decodeFrame(frame, &failure, "op", "error") && failure.Op == listUnitsOp {
+	if decodeFrame(frame, &failure, "op", "id", "error") && failure.Op == execOp && failure.ID == id {
 		if err := operationError(failure.Error); err != nil {
 			return conn.ExecResult{}, err
 		}
@@ -278,17 +308,25 @@ func operationError(code string) error {
 	switch code {
 	case "cancelled":
 		return context.Canceled
-	case "deadline":
-		return context.DeadlineExceeded
 	case "disconnected":
 		return bridgeOffline()
-	case "denied":
+	case "policy_denied":
 		return apperr.New(apperr.FSPermissionDenied, "panel host refused the operation")
-	case "unsupported":
+	case "unsupported_operation":
 		return conn.ErrUnsupported
-	case "truncated":
+	case "output_truncated":
 		return conn.ErrTruncated
-	case "failed":
+	case "helper_unavailable":
+		return apperr.New(apperr.ConnUnreachable, "the host helper is unavailable")
+	case "utility_unavailable":
+		return apperr.New(apperr.CmdMissing, "a required host utility or service manager is unavailable")
+	case "version_conflict":
+		return apperr.New(apperr.FSStale, "the host state changed before the operation could run")
+	case "not_found":
+		return apperr.New(apperr.NotFound, "the host resource no longer exists")
+	case "limit_exceeded":
+		return apperr.New(apperr.FSTooLarge, "the panel operation exceeded its size limit")
+	case "operation_failed":
 		return apperr.New(apperr.CmdFailed, "panel host could not run the operation")
 	default:
 		return nil

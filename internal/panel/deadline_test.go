@@ -10,27 +10,27 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"davish/internal/apperr"
-	"davish/internal/audit"
 	"davish/internal/svc"
 )
 
 func TestHTTPDeadlineDiscardsLateReplyAndAllowsRefresh(t *testing.T) {
 	b, peer := servePeer(t, bridgeVersion)
 	t.Cleanup(func() { _ = peer.Close() })
-	panel := &panel{host: "host", module: services, origin: testOrigin, services: svc.New(audit.NewRunner(b, nil))}
+	panel := &panel{host: "host", module: services, origin: testOrigin, bindings: serviceBindings(svc.NewWithOperations(b), "host")}
 	server := httptest.NewUnstartedServer(nil)
 	server.Config.BaseContext = func(net.Listener) context.Context { return b.ctx }
 	content := panel.handler(server.Listener.Addr().String(), "/one/", []byte("page"), fstest.MapFS{})
 	deadline := make(chan struct{})
 	var count atomic.Int32
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/one/api/services" && count.Add(1) == 1 {
+		if r.URL.Path == "/one/api/bindings/ServicesList" && count.Add(1) == 1 {
 			ctx, cancel := context.WithDeadlineCause(r.Context(), time.Now().Add(300*time.Millisecond), context.DeadlineExceeded)
 			defer cancel()
 			content.ServeHTTP(w, r.WithContext(ctx))
@@ -45,7 +45,7 @@ func TestHTTPDeadlineDiscardsLateReplyAndAllowsRefresh(t *testing.T) {
 	defer stop()
 
 	doGet := func(path string) (*http.Response, error) {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+path, nil)
+		req, err := bindingRequest(t.Context(), server.URL+path)
 		if err != nil {
 			return nil, err
 		}
@@ -60,13 +60,13 @@ func TestHTTPDeadlineDiscardsLateReplyAndAllowsRefresh(t *testing.T) {
 	replies := make(chan error, 1)
 	go func() {
 		reader := bufio.NewReader(peer)
-		for _, name := range []string{"stale.service", "fresh.service"} {
+		for i, name := range []string{"stale.service", "fresh.service"} {
 			if _, err := reader.ReadString('\n'); err != nil {
 				replies <- err
 				return
 			}
 			<-deadline
-			resp := map[string]any{"op": listUnitsOp, "exit": 0, "stderr": "", "stdout": `[{"unit":"` + name + `"}]`}
+			resp := map[string]any{"op": execOp, "id": i + 1, "exit": 0, "stderr": "", "stdout": []byte(`[{"unit":"` + name + `"}]`)}
 			if err := json.NewEncoder(peer).Encode(resp); err != nil {
 				replies <- err
 				return
@@ -74,7 +74,7 @@ func TestHTTPDeadlineDiscardsLateReplyAndAllowsRefresh(t *testing.T) {
 		}
 		replies <- nil
 	}()
-	res, err := doGet("/one/api/services")
+	res, err := doGet("/one/api/bindings/ServicesList")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestHTTPDeadlineDiscardsLateReplyAndAllowsRefresh(t *testing.T) {
 	if err := json.NewDecoder(res.Body).Decode(&failure); err != nil || failure.Code != apperr.CmdTimeout {
 		t.Fatalf("deadline status %d, payload %+v, err %v", res.StatusCode, failure, err)
 	}
-	res, err = doGet("/one/api/services")
+	res, err = doGet("/one/api/bindings/ServicesList")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestHTTPRefreshReportsLostBridgeWhenPeerNeverReplies(t *testing.T) {
 			return
 		}
 		// Leave the socket open without replying. A retry cannot send a
-		// second operation on this uncorrelated stream.
+		// second operation on this finite operation slot.
 		if _, err := reader.ReadByte(); err != nil {
 			peerDone <- err
 			return
@@ -150,7 +150,7 @@ func TestHTTPRefreshReportsLostBridgeWhenPeerNeverReplies(t *testing.T) {
 	serverOrigin := bootstrap.Scheme + "://" + bootstrap.Host
 	get := func(path string, failure *apperr.Error) int {
 		t.Helper()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, root+path, nil)
+		req, err := bindingRequest(ctx, root+path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -172,7 +172,7 @@ func TestHTTPRefreshReportsLostBridgeWhenPeerNeverReplies(t *testing.T) {
 	}
 	for _, code := range []apperr.Code{apperr.CmdTimeout, apperr.ConnNotConnected, apperr.ConnNotConnected} {
 		var failure apperr.Error
-		status := get("api/services", &failure)
+		status := get("api/bindings/ServicesList", &failure)
 		if status != http.StatusBadGateway || failure.Code != code {
 			t.Fatalf("wanted %s, got HTTP %d with %+v", code, status, failure)
 		}
@@ -186,4 +186,15 @@ func TestHTTPRefreshReportsLostBridgeWhenPeerNeverReplies(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("bridge socket stayed open")
 	}
+}
+
+func bindingRequest(ctx context.Context, target string) (*http.Request, error) {
+	if strings.HasSuffix(target, "/") {
+		return http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader("[]"))
+	if err == nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return req, err
 }

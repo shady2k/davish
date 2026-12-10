@@ -114,7 +114,7 @@ func TestWriteKeepsMode(t *testing.T) {
 	if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != 0o640 {
 		t.Fatalf("file mode = %v, err = %v", fi, err)
 	}
-	if data, err := os.ReadFile(p); err != nil || string(data) != "new" {
+	if data, err := os.ReadFile(p); err != nil || string(data) != "new" { //nolint:gosec // reads the fixture created in t.TempDir
 		t.Fatalf("file content = %q, err = %v", data, err)
 	}
 }

@@ -12,13 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
-
-	"davish/internal/apperr"
-	"davish/internal/conn"
-	"davish/internal/svc"
 )
-
-const serviceListTimeout = 30 * time.Second
 
 func (p *panel) serve(ctx context.Context, assets fs.FS, ready func(string) error) error {
 	page, err := fs.ReadFile(assets, "panel.html")
@@ -40,7 +34,6 @@ func (p *panel) serve(ctx context.Context, assets fs.FS, ready func(string) erro
 	server := &http.Server{
 		Handler:           p.handler(host, root, page, assets),
 		ReadHeaderTimeout: 5 * time.Second,
-		WriteTimeout:      40 * time.Second,
 		IdleTimeout:       30 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
@@ -62,6 +55,9 @@ func (p *panel) handler(host, root string, page []byte, assets fs.FS) http.Handl
 	self := "http://" + host
 	var opened atomic.Bool
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Stream bindings replace this with a per-write deadline after
+		// flushing their first frame.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(40 * time.Second))
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
@@ -74,11 +70,11 @@ func (p *panel) handler(host, root string, page []byte, assets fs.FS) http.Handl
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		if r.Method != http.MethodGet || r.URL.RawQuery != "" || r.URL.RawPath != "" || r.ContentLength != 0 {
+		if r.URL.RawQuery != "" || r.URL.RawPath != "" {
 			http.NotFound(w, r)
 			return
 		}
-		if r.URL.Path == root {
+		if r.Method == http.MethodGet && r.ContentLength == 0 && r.URL.Path == root {
 			if !opened.CompareAndSwap(false, true) {
 				http.Error(w, "panel URL already used", http.StatusGone)
 				return
@@ -92,6 +88,18 @@ func (p *panel) handler(host, root string, page []byte, assets fs.FS) http.Handl
 			http.NotFound(w, r)
 			return
 		}
+		if name, bindingPath := strings.CutPrefix(path, "api/bindings/"); bindingPath {
+			if r.Method != http.MethodPost || origin != self || r.Header.Get("Content-Type") != "application/json" {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			p.callBinding(w, r, name)
+			return
+		}
+		if r.Method != http.MethodGet || r.ContentLength != 0 {
+			http.NotFound(w, r)
+			return
+		}
 		switch {
 		case path == "api/panel":
 			writeJSON(w, http.StatusOK, struct {
@@ -99,9 +107,8 @@ func (p *panel) handler(host, root string, page []byte, assets fs.FS) http.Handl
 				Module       string `json:"module"`
 				ParentOrigin string `json:"parentOrigin"`
 				Theme        string `json:"theme,omitempty"`
-			}{p.host, p.module, p.origin, p.theme})
-		case path == "api/services":
-			p.listServices(w, r)
+				Unavailable  string `json:"unavailable,omitempty"`
+			}{p.host, p.module, p.origin, p.theme, p.unavailable})
 		case strings.HasPrefix(path, "assets/") && fs.ValidPath(path) && !strings.HasSuffix(path, "/"):
 			http.ServeFileFS(w, r, assets, path) //nolint:gosec // Embedded assets only. ValidPath rejects traversal.
 		default:
@@ -126,33 +133,6 @@ func fromPanel(r *http.Request, self, root string) bool {
 	}
 	referer := r.Header.Get("Referer")
 	return referer == self || referer == self+"/" || strings.HasPrefix(referer, self+root)
-}
-
-func (p *panel) listServices(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), serviceListTimeout)
-	defer cancel()
-	units, err := p.services.List(ctx, p.host)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, apperr.Format(serviceError(err)))
-		return
-	}
-	if units == nil {
-		units = []svc.Unit{}
-	}
-	writeJSON(w, http.StatusOK, units)
-}
-
-func serviceError(err error) error {
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		return apperr.New(apperr.CmdTimeout, "service list timed out")
-	case errors.Is(err, conn.ErrUnsupported):
-		return apperr.New(apperr.PlatformUnsupported, "service listing is unavailable")
-	case errors.Is(err, conn.ErrTruncated):
-		return apperr.New(apperr.CmdFailed, "service output exceeded the limit")
-	default:
-		return err
-	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

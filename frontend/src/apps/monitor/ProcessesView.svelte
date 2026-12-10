@@ -1,7 +1,7 @@
 <script lang="ts">
   import { toUserError } from '../../lib/api/errors'
   import { monitorProcesses, type ProcessList } from '../../lib/api/monitor'
-  import { hasRuntime } from '../../lib/api/runtime'
+  import { hasMonitorBackend } from '../../lib/api/monitor'
   import { formatBytes, formatDuration, formatPct } from '../../lib/format'
   import { t } from '../../lib/i18n'
   import Icon from '../../lib/ui/Icon.svelte'
@@ -36,7 +36,7 @@
     // One request at a time: the next waits for the previous to answer.
     const poll = async () => {
       try {
-        const next = hasRuntime ? await monitorProcesses(id, by) : mockProcesses(by)
+        const next = hasMonitorBackend ? await monitorProcesses(id, by) : mockProcesses(by)
         if (stopped) return
         list = next
         error = ''

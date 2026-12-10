@@ -115,6 +115,13 @@ func (s *Service) Remove(ctx context.Context, serverID, unit, command string) er
 	if plan.Command != command {
 		return apperr.New(apperr.FSStale, "the unit changed since the removal was confirmed")
 	}
+	if s.operations != nil {
+		res, err := s.operations.RemoveUnit(ctx, plan)
+		if err != nil {
+			return err
+		}
+		return checkExit(res)
+	}
 	res, err := s.run.RunLine(ctx, serverID, app, command)
 	if err != nil {
 		return err

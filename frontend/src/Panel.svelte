@@ -2,6 +2,7 @@
   import { untrack, type Component } from 'svelte'
   import type { Readable } from 'svelte/store'
 
+  import Empty from './lib/ui/Empty.svelte'
   import type { AppDef, AppProps, EmbeddedHost } from './apps/types'
   import { setWindowContext } from './lib/wm/context'
   import type { WindowState } from './lib/wm/windowManager.svelte'
@@ -11,9 +12,11 @@
     component: Module,
     embedded,
     theme,
+    unavailable,
   }: {
     app: AppDef
-    component: Component<AppProps>
+    component?: Component<AppProps>
+    unavailable?: string
     embedded: EmbeddedHost
     theme: Readable<AppDef['theme'] | undefined>
   } = $props()
@@ -46,7 +49,11 @@
 </script>
 
 <main class={activeTheme === 'dark' ? 'glass-dark' : 'glass glass-strong'}>
-  <Module {win} {embedded} />
+  {#if Module}
+    <Module {win} {embedded} />
+  {:else if unavailable}
+    <Empty icon={app.icon} title={app.label} hint={unavailable} />
+  {/if}
 </main>
 
 <style>

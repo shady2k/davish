@@ -26,6 +26,7 @@
   let { win }: AppProps = $props()
 
   const ctx = getWindowContext()
+  const inPanel = import.meta.env.MODE === 'panel'
   const KINDS: LogKind[] = ['journal', 'file', 'docker']
   /** How long a journal may stay empty before the reasons are shown. */
   const QUIET_MS = 5000
@@ -59,7 +60,7 @@
   let quietTimer: ReturnType<typeof setTimeout> | undefined
 
   const server = $derived(servers.list.find((s) => s.id === win.serverID))
-  const connected = $derived(server?.state === 'connected')
+  const connected = $derived(inPanel || server?.state === 'connected')
   const shown = $derived(filterLines(lines, query))
   const problem = $derived(targetProblem(kind, target))
 
@@ -105,7 +106,7 @@
             stop = null
             if (!e.error) status = 'stopped'
             else if (e.error.code === 'CONN_NOT_CONNECTED') status = 'lost'
-            else if (e.error.code === 'CMD_NEEDS_ROOT' && !asRoot) {
+            else if (!inPanel && e.error.code === 'CMD_NEEDS_ROOT' && !asRoot) {
               // Try again as root: right away when sudo needs no password,
               // else the user is offered the prompt.
               void start(mine, true, e.sudo ?? '')
@@ -158,7 +159,7 @@
   /** Searches the whole history of the source on the server. */
   function searchHistory() {
     const q = query.trim()
-    if (!source || !q || !connected) return
+    if (inPanel || !source || !q || !connected) return
     history = { source, query: q }
   }
 
@@ -207,6 +208,7 @@
   /** The sources of kind the server has, offered under the field. */
   async function sources(of: LogKind): Promise<string[]> {
     if (of === 'file') return [...COMMON_FILES]
+    if (inPanel) return []
     try {
       if (of === 'journal') return (await servicesBackend.list(win.serverID)).map((u) => u.name)
       return (await dockerBackend.list(win.serverID)).map((c) => c.name)
@@ -321,8 +323,8 @@
       <button
         type="button"
         class="all"
-        title={t.logs.history.hint}
-        disabled={!connected}
+        title={inPanel ? t.errors.PLATFORM_UNSUPPORTED : t.logs.history.hint}
+        disabled={inPanel || !connected}
         onclick={searchHistory}
       >
         <Icon name="search" size={11} strokeWidth={2.4} />
@@ -366,7 +368,7 @@
     <LogView
       lines={shown}
       follow={!paused}
-      onopen={(path, line) => openFileInEditor(win.serverID, path, line)}
+      onopen={inPanel ? undefined : (path, line) => openFileInEditor(win.serverID, path, line)}
     />
   {/if}
 

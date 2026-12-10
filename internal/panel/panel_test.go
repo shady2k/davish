@@ -83,12 +83,12 @@ func listen(t *testing.T, version any) (string, string, <-chan net.Conn) {
 		_ = wire.SetDeadline(time.Now().Add(5 * time.Second))
 		var hello struct{ Op, Version, Token string }
 		if err := json.NewDecoder(wire).Decode(&hello); err != nil ||
-			hello.Op != "hello" || hello.Version != "davish-panel-v3" || hello.Token != token {
+			hello.Op != "hello" || hello.Version != "davish-panel-v4" || hello.Token != token {
 			t.Error("invalid child handshake")
 			_ = wire.Close()
 			return
 		}
-		if err := json.NewEncoder(wire).Encode(map[string]any{"op": "hello", "version": version}); err != nil {
+		if err := json.NewEncoder(wire).Encode(map[string]any{"op": "hello", "version": version, "hostKind": "local"}); err != nil {
 			t.Error(err)
 			_ = wire.Close()
 			return
@@ -99,23 +99,23 @@ func listen(t *testing.T, version any) (string, string, <-chan net.Conn) {
 }
 
 func TestRefusesVersionBeforeBootstrap(t *testing.T) {
-	socket, token, _ := listen(t, 2)
+	socket, token, _ := listen(t, "davish-panel-v3")
 	ready := false
 	err := Serve(t.Context(), "Local", "services", testOrigin, "", socket, token,
 		fstest.MapFS{"panel.html": {Data: []byte("<html>")}}, func(string) error { ready = true; return nil })
-	if err == nil || !strings.Contains(err.Error(), "davish-panel-v3") || ready {
+	if err == nil || !strings.Contains(err.Error(), "davish-panel-v4") || ready {
 		t.Fatalf("handshake error = %v, URL announced = %t", err, ready)
 	}
 }
 
-func TestReadOnlyWire(t *testing.T) {
+func TestTypedListOnTheWire(t *testing.T) {
 	b, peer := servePeer(t, bridgeVersion)
 	defer peer.Close() //nolint:errcheck // test socket
-	if _, err := b.Exec(t.Context(), conn.ExecRequest{Argv: []string{"uname"}}); !errors.Is(err, conn.ErrUnsupported) {
+	if _, err := b.ListUnits(t.Context(), "unknown"); !errors.Is(err, conn.ErrUnsupported) {
 		t.Fatalf("foreign operation error = %v", err)
 	}
 	result := execList(t, b, peer)
-	reply := `{"op":"systemd.list-units","exit":0,"stdout":"[]","stderr":""}` + "\n"
+	reply := `{"op":"exec","id":1,"exit":0,"stdout":"W10=","stderr":""}` + "\n"
 	if _, err := io.WriteString(peer, reply); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestReadOnlyWire(t *testing.T) {
 }
 
 func TestInterruptedList(t *testing.T) {
-	for _, name := range []string{"disconnected", "cancelled", "deadline", "denied", "truncated", "invalid"} {
+	for _, name := range []string{"disconnected", "cancelled", "policy_denied", "output_truncated", "invalid", "wrong-id"} {
 		t.Run(name, func(t *testing.T) {
 			b, peer := servePeer(t, bridgeVersion)
 			defer peer.Close() //nolint:errcheck // test socket
@@ -142,12 +142,12 @@ func TestInterruptedList(t *testing.T) {
 				if _, err := peer.Read(buf[:]); !errors.Is(err, io.EOF) {
 					t.Fatalf("launcher did not observe cancellation: %v", err)
 				}
-			case "deadline", "denied":
-				_, _ = io.WriteString(peer, `{"op":"systemd.list-units","error":"`+name+`"}`+"\n")
-			case "truncated":
-				_, _ = io.WriteString(peer, `{"op":"systemd.list-units","error":"truncated"}`+"\n")
+			case "policy_denied", "output_truncated":
+				_, _ = io.WriteString(peer, `{"op":"exec","id":1,"error":"`+name+`"}`+"\n")
 			case "invalid":
-				_, _ = io.WriteString(peer, `{"op":"systemd.list-units","exit":0,"stdout":"partial","stderr":"","exit":0}`+"\n")
+				_, _ = io.WriteString(peer, `{"op":"exec","id":1,"exit":0,"stdout":"cGFydGlhbA==","stderr":"","exit":0}`+"\n")
+			case "wrong-id":
+				_, _ = io.WriteString(peer, `{"op":"exec","id":2,"exit":0,"stdout":"","stderr":""}`+"\n")
 			}
 			err := <-result
 			var app *apperr.Error
@@ -160,19 +160,15 @@ func TestInterruptedList(t *testing.T) {
 				if !errors.Is(err, context.Canceled) {
 					t.Fatalf("cancellation error = %v", err)
 				}
-			case "deadline":
-				if !errors.Is(err, context.DeadlineExceeded) {
-					t.Fatalf("deadline error = %v", err)
-				}
-			case "denied":
+			case "policy_denied":
 				if !errors.As(err, &app) || app.Code != apperr.FSPermissionDenied {
 					t.Fatalf("denied error = %v", err)
 				}
-			case "truncated":
+			case "output_truncated":
 				if !errors.Is(err, conn.ErrTruncated) {
 					t.Fatalf("truncation error = %v", err)
 				}
-			case "invalid":
+			case "invalid", "wrong-id":
 				if !errors.As(err, &app) || app.Code != apperr.Internal {
 					t.Fatalf("invalid frame error = %v", err)
 				}
@@ -190,11 +186,11 @@ func execListContext(ctx context.Context, t *testing.T, b *bridge, peer net.Conn
 	t.Helper()
 	result := make(chan error, 1)
 	go func() {
-		_, err := b.Exec(ctx, conn.ExecRequest{Argv: svc.ListCommand(svc.UnitsJSON).Args()})
+		_, err := b.ListUnits(ctx, svc.UnitsJSON)
 		result <- err
 	}()
 	line, err := bufio.NewReader(peer).ReadString('\n')
-	if err != nil || line != `{"op":"systemd.list-units","format":"json"}`+"\n" {
+	if err != nil || line != `{"op":"exec","id":1,"action":"systemd.list-units","args":{"format":"json"}}`+"\n" {
 		t.Fatalf("list request %q, %v", line, err)
 	}
 	return result
@@ -290,5 +286,52 @@ func TestThirdPartyFrameLoadsTheModule(t *testing.T) {
 	}
 	if rec := get(t, self+"/one/api/panel", "", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("a request that names no document: status = %d, want %d", rec.Code, http.StatusNotFound)
+	}
+}
+
+func TestOnlyOwnOriginCanActOnAService(t *testing.T) {
+	b, peer := servePeer(t, bridgeVersion)
+	t.Cleanup(func() { _ = peer.Close() })
+	const host = "127.0.0.1:7788"
+	const self = "http://" + host
+	p := &panel{
+		host: "Linux", module: services, origin: testOrigin,
+		bindings: serviceBindings(svc.NewWithOperations(b), "Linux"),
+	}
+	handler := p.handler(host, "/one/", []byte("<html>panel"), fstest.MapFS{})
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, self+"/one/", nil))
+
+	call := func(origin, name, body string) int {
+		req := httptest.NewRequest(http.MethodPost, self+"/one/api/bindings/"+name, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if got := call(testOrigin, "ServicesAct", `["test.service","restart"]`); got != http.StatusNotFound {
+		t.Fatalf("parent action returned HTTP %d", got)
+	}
+	if got := call(self, "Exec", `["test.service","restart"]`); got != http.StatusNotFound {
+		t.Fatalf("unknown binding returned HTTP %d", got)
+	}
+	if got := call(self, "ServicesAct", `["foreign","test.service","restart"]`); got != http.StatusBadRequest {
+		t.Fatalf("browser-supplied host returned HTTP %d", got)
+	}
+	if got := call(self, "ServicesAct", `["test.service","enable"]`); got != http.StatusBadGateway {
+		t.Fatalf("foreign action returned HTTP %d", got)
+	}
+
+	result := make(chan int, 1)
+	go func() { result <- call(self, "ServicesAct", `["test.service","restart"]`) }()
+	line, err := bufio.NewReader(peer).ReadString('\n')
+	if err != nil || line != `{"op":"exec","id":1,"action":"systemd.act","args":{"unit":"test.service","action":"restart"}}`+"\n" {
+		t.Fatalf("action frame %q, error %v", line, err)
+	}
+	if _, err := io.WriteString(peer, `{"op":"exec","id":1,"exit":0,"stdout":"","stderr":""}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-result; got != http.StatusOK {
+		t.Fatalf("typed action returned HTTP %d", got)
 	}
 }

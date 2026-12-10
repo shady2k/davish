@@ -8,7 +8,7 @@
     lines: readonly string[]
     /** Follows new lines while the view is at the bottom. */
     follow: boolean
-    onopen: (path: string, line?: number) => void
+    onopen?: (path: string, line?: number) => void
   }
 
   let { lines: incoming, follow, onopen }: Props = $props()
@@ -105,12 +105,12 @@
         style:translate="0 {(start + i) * ROW_H}px"
       >
         {#each findPaths(line) as seg, j (j)}
-          {#if seg.path}
+          {#if seg.path && onopen}
             <button
               type="button"
               class="path"
               title={t.logs.openPath(seg.path, seg.line)}
-              onclick={() => onopen(seg.path!, seg.line)}>{seg.text}</button
+              onclick={() => onopen?.(seg.path!, seg.line)}>{seg.text}</button
             >
           {:else}{seg.text}{/if}
         {/each}

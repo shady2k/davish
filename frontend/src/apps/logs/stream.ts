@@ -8,6 +8,8 @@ import {
   logsStartAsRoot,
   logsStop,
 } from '../../lib/api/logs'
+import { panelStream } from '../../lib/api/panel'
+import { toUserError } from '../../lib/api/errors'
 import { hasRuntime } from '../../lib/api/runtime'
 
 export interface Handlers {
@@ -28,6 +30,7 @@ export async function follow(
   h: Handlers,
   asRoot = false,
 ): Promise<Following> {
+  if (import.meta.env.MODE === 'panel') return followInPanel(src, h, asRoot)
   if (!hasRuntime) return demo(src, h, asRoot)
   // Lines can arrive before logsStart answers, so events are collected
   // from the start and sorted out once the stream's ID is known.
@@ -70,6 +73,52 @@ export async function follow(
     },
     sudo: started.sudo,
   }
+}
+
+async function followInPanel(src: LogSource, h: Handlers, asRoot: boolean): Promise<Following> {
+  const controller = new AbortController()
+  let ended = false
+  type Packet = { line?: string; end?: boolean; error?: LogsEnd['error'] }
+  const pending: string[] = []
+  let deliveryQueued = false
+  const deliver = () => {
+    deliveryQueued = false
+    if (!controller.signal.aborted && pending.length) h.lines(pending.splice(0))
+  }
+  await new Promise<void>((ready, reject) => {
+    let started = false
+    void panelStream<Packet>('LogsFollow', { ...src, asRoot }, controller.signal, (packet) => {
+      started = true
+      ready()
+      if (packet.end) {
+        ended = true
+        deliver()
+        h.end({ error: packet.error })
+        return false
+      }
+      if (typeof packet.line === 'string') {
+        pending.push(packet.line)
+        if (!deliveryQueued) {
+          deliveryQueued = true
+          queueMicrotask(deliver)
+        }
+      }
+    }).then(
+      () => {
+        if (!started) reject(new Error('log stream closed before starting'))
+        else if (!ended && !controller.signal.aborted)
+          h.end({ error: { code: 'CONN_NOT_CONNECTED', message: '' } })
+      },
+      (error: unknown) => {
+        if (!started) reject(error)
+        else if (!controller.signal.aborted) {
+          const { code, message } = toUserError(error)
+          h.end({ error: { code, message } })
+        }
+      },
+    )
+  })
+  return { stop: () => controller.abort(), sudo: '' }
 }
 
 function demo(src: LogSource, h: Handlers, asRoot: boolean): Following {
