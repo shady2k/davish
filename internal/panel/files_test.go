@@ -13,7 +13,7 @@ func TestFileEditorPreservesHostVersion(t *testing.T) {
 	t.Cleanup(func() { _ = peer.Close() })
 	p := &panel{host: "Selected host"}
 	p.module = "files"
-	bindHost(t.Context(), p, b.transportSource(), nil)
+	bindHost(p, b.transportSource(), nil)
 
 	const path = "/config.ini"
 	const version = "content-observed-at-read"
@@ -77,7 +77,7 @@ func TestFileSaveDistinguishesHostPolicyFromFilePermissions(t *testing.T) {
 			b, peer := servePeer(t, bridgeVersion)
 			t.Cleanup(func() { _ = peer.Close() })
 			p := &panel{host: "Selected host", module: "files"}
-			bindHost(t.Context(), p, b.transportSource(), nil)
+			bindHost(p, b.transportSource(), nil)
 			done := make(chan *httptest.ResponseRecorder, 1)
 			go func() {
 				w := httptest.NewRecorder()
@@ -111,7 +111,7 @@ func TestFileListReturnsLinkDestinationsInOneFrame(t *testing.T) {
 	t.Cleanup(func() { _ = peer.Close() })
 	p := &panel{host: "Selected host"}
 	p.module = "files"
-	bindHost(t.Context(), p, b.transportSource(), nil)
+	bindHost(p, b.transportSource(), nil)
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		w := httptest.NewRecorder()
@@ -155,7 +155,7 @@ func TestFileRenameReportsDestinationCollisionAfterThePreflight(t *testing.T) {
 	t.Cleanup(func() { _ = peer.Close() })
 	p := &panel{host: "Selected host"}
 	p.module = "files"
-	bindHost(t.Context(), p, b.transportSource(), nil)
+	bindHost(p, b.transportSource(), nil)
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		w := httptest.NewRecorder()

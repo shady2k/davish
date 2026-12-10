@@ -318,7 +318,7 @@ func TestOnlyOwnOriginCanActOnAService(t *testing.T) {
 	p := &panel{
 		host: "Linux", module: services, origin: testOrigin,
 	}
-	bindHost(t.Context(), p, b.transportSource(), nil)
+	bindHost(p, b.transportSource(), nil)
 	handler := p.handler(host, "/one/", []byte("<html>panel"), fstest.MapFS{})
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, self+"/one/", nil))
 
@@ -360,7 +360,7 @@ func TestOnlyOwnOriginCanActOnAService(t *testing.T) {
 func TestSelectedAppletKeepsItsOwnBindings(t *testing.T) {
 	for id := range hostBindings {
 		p := &panel{module: id}
-		bindHost(t.Context(), p, nil, specialModules[id])
+		bindHost(p, nil, specialModules[id])
 		for _, name := range []string{"Exec", "AcceptHostKey", "ListServers", "SudoSetPassword", "TerminalOpen"} {
 			if _, ok := p.bindings[name]; ok {
 				t.Errorf("%s exposed %s", id, name)

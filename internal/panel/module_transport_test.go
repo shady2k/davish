@@ -9,7 +9,7 @@ func TestMonitorDetailsUseBoundHost(t *testing.T) {
 	b, peer := servePeer(t, bridgeVersion)
 	t.Cleanup(func() { _ = peer.Close() })
 	p := &panel{module: "monitor"}
-	bindHost(t.Context(), p, b.transportSource(), mountMonitor)
+	bindHost(p, b.transportSource(), mountMonitor)
 	result := make(chan error, 1)
 	go func() {
 		_, err := p.bindings["MonitorSystemInfo"].call(t.Context(), []json.RawMessage{json.RawMessage(`"panel"`)})

@@ -51,11 +51,11 @@ var hostBindings = map[string]string{
 	"widgets":  "",
 }
 
-func mountHostBindings(ctx context.Context, p *panel, source conn.TransportSource) {
+func mountHostBindings(p *panel, source conn.TransportSource) {
 	if p.unavailable != "" {
 		return
 	}
-	appFor := app.PanelBindings(ctx, source, p.monitor, p.media)
+	appFor := app.PanelBindings(source, p.monitor, p.media)
 	for _, key := range strings.Fields(hostBindings[p.module]) {
 		name := strings.TrimSuffix(key, "@")
 		p.bindings[name] = bindHostMethod(appFor, name, key != name)

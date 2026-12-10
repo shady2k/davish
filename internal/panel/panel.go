@@ -72,11 +72,11 @@ func Serve(ctx context.Context, host, module, origin, theme, socket, token strin
 		return err
 	}
 	p := panel{host: host, module: module, origin: origin, theme: theme, local: b.local}
-	bindHost(ctx, &p, b.transportSource(), mount)
+	bindHost(&p, b.transportSource(), mount)
 	return p.serve(ctx, assets, ready)
 }
 
-func bindHost(ctx context.Context, p *panel, source conn.TransportSource, mount func(*panel, conn.TransportSource)) {
+func bindHost(p *panel, source conn.TransportSource, mount func(*panel, conn.TransportSource)) {
 	if mount != nil {
 		mount(p, source)
 	}
@@ -86,7 +86,7 @@ func bindHost(ctx context.Context, p *panel, source conn.TransportSource, mount 
 	if p.module == "files" {
 		p.media = media.New(source, &lock.Service{}, slog.Default())
 	}
-	mountHostBindings(ctx, p, source)
+	mountHostBindings(p, source)
 }
 
 func validOrigin(origin string) bool {

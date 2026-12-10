@@ -75,7 +75,7 @@ func newHostApps(source conn.TransportSource, runner *audit.Runner, journal *aud
 
 // PanelBindings supplies request-scoped receivers sharing the host services.
 // The launcher owns the selected connection, authorization and audit journal.
-func PanelBindings(ctx context.Context, source conn.TransportSource, monitor *sysmon.Service, media *media.Server) func(context.Context) *App {
+func PanelBindings(source conn.TransportSource, monitor *sysmon.Service, media *media.Server) func(context.Context) *App {
 	runner := audit.NewRunner(source, nil)
 	emit := discardHostEvents{}
 	apps := newHostApps(source, runner, nil, emit, slog.Default(), nil)
