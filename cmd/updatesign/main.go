@@ -7,6 +7,9 @@
 //	                                    from DAVISH_UPDATE_KEY (base64 seed)
 //	updatesign panel-sign <manifest>    writes <manifest>.sig; the key is read
 //	                                    from DAVISH_PANEL_SIGNING_KEY
+//	updatesign panel-verify <manifest> <public key file>
+//	                                    checks <manifest>.sig against a pinned
+//	                                    ML-DSA-65 public key (base64)
 //
 // The two signatures are deliberately different: the app's updater key signs
 // what Davish updates itself from, and the panel key signs what nocx downloads
@@ -37,8 +40,11 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) == 3 && args[0] == "panel-verify" {
+		return panelVerify(args[1], args[2])
+	}
 	if len(args) != 2 {
-		return fmt.Errorf("usage: updatesign gen <key file> | sign <file> | panel-sign <manifest>")
+		return fmt.Errorf("usage: updatesign gen <key file> | sign <file> | panel-sign <manifest> | panel-verify <manifest> <public key file>")
 	}
 	switch args[0] {
 	case "gen":
@@ -107,4 +113,46 @@ func panelSign(path string) error {
 		return fmt.Errorf("sign the component manifest: %w", err)
 	}
 	return os.WriteFile(path+".sig", []byte(base64.StdEncoding.EncodeToString(sig)+"\n"), 0o644) //nolint:gosec // a signature is public
+}
+
+// panelVerify checks a component manifest's detached signature against a
+// pinned public key, with the same context panel-sign used. It is the release's
+// own check, run by somebody who did not hold the seed: the signer reports what
+// it wrote, and this says whether what nocx will read proves it. The key is the
+// one nocx compiles in, so a signature that passes here and is refused there
+// means the two builds disagree about the key, which is worth learning before a
+// person presses "Download".
+func panelVerify(manifestPath, publicKeyPath string) error {
+	rawKey, err := os.ReadFile(publicKeyPath) //nolint:gosec // the maintainer names the public key
+	if err != nil {
+		return err
+	}
+	keyBytes, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(string(rawKey)), ""))
+	if err != nil {
+		return fmt.Errorf("%s is not base64: %w", publicKeyPath, err)
+	}
+	if len(keyBytes) != mldsa.MLDSA65PublicKeySize {
+		return fmt.Errorf("%s decodes to %d bytes, want %d", publicKeyPath, len(keyBytes), mldsa.MLDSA65PublicKeySize)
+	}
+	key, err := mldsa.NewPublicKey(mldsa.MLDSA65(), keyBytes)
+	if err != nil {
+		return fmt.Errorf("load the ML-DSA-65 public key: %w", err)
+	}
+	rawSig, err := os.ReadFile(manifestPath + ".sig") //nolint:gosec // beside the manifest it signs
+	if err != nil {
+		return err
+	}
+	sig, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(string(rawSig)), ""))
+	if err != nil {
+		return fmt.Errorf("%s.sig is not base64: %w", manifestPath, err)
+	}
+	body, err := os.ReadFile(manifestPath) //nolint:gosec // the maintainer names the manifest
+	if err != nil {
+		return err
+	}
+	if err := mldsa.Verify(key, body, sig, &mldsa.Options{Context: panelSigningContext}); err != nil {
+		return fmt.Errorf("%s.sig does not verify against %s: %w", manifestPath, publicKeyPath, err)
+	}
+	fmt.Printf("%s verifies against %s\n", manifestPath+".sig", publicKeyPath)
+	return nil
 }

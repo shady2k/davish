@@ -109,7 +109,20 @@ binary of `macos-latest`, at one commit.
    `PANEL_SKIP_CHANNEL=1` the channel stays where it is and the run prints the
    command that moves it.
 
-5. Move the channel when the nocx half that speaks this component's wire
+5. Verify the signature somebody else made, against the key nocx compiles in
+   (the public key below, base64):
+
+   ```sh
+   go run ./cmd/updatesign panel-verify /tmp/panel-artifacts/dist/manifest.json \
+     <public key file>
+   ```
+
+   The person who holds the seed reports what they signed; this says whether what
+   nocx will read proves it. A signature that passes here and is refused by nocx
+   means the two builds disagree about the key — worth learning before a person
+   presses "Download", not after.
+
+6. Move the channel when the nocx half that speaks this component's wire
    identifier is what a person downloads:
 
    ```sh
