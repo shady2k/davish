@@ -12,7 +12,11 @@ describe('embedded theme', () => {
   it('accepts light and dark updates from the launcher', () => {
     for (const theme of ['light', 'dark']) {
       expect(
-        launcherTheme(message(parent, origin, { type: 'davish.panel.theme', theme }), parent, origin),
+        launcherTheme(
+          message(parent, origin, { type: 'davish.panel.theme', theme }),
+          parent,
+          origin,
+        ),
       ).toBe(theme)
     }
   })

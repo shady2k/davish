@@ -9,14 +9,13 @@ import {
 } from '../api/events'
 import { monitorUnwatch, monitorWatch } from '../api/monitor'
 import { panelStream } from '../api/panel'
-import { toUserError } from '../api/errors'
 import { hasRuntime } from '../api/runtime'
 
 export type Metrics = Omit<SysmonTick, 'serverID'>
 
-/** The computer Davish runs on, watched like a server (internal/sysmon.LocalID). */
 const inPanel = import.meta.env.MODE === 'panel'
 
+/** The computer Davish runs on, watched like a server (internal/sysmon.LocalID). */
 export const LOCAL_ID = 'local'
 
 /** A tick and when it arrived (ms since epoch). */
@@ -50,7 +49,7 @@ class MetricsStore {
   #refs = new Map<string, number>()
   #off: Unsubscribe | undefined
   #offStatus: Unsubscribe | undefined
-  #panelReaders = new Map<string, AbortController>()
+  #panelReaders?: Map<string, AbortController>
   #mocks = new Map<string, ReturnType<typeof setInterval>>()
 
   latest(serverID: string): Sample | undefined {
@@ -115,6 +114,7 @@ class MetricsStore {
   #start(serverID: string) {
     if (inPanel) {
       const reader = new AbortController()
+      this.#panelReaders ??= new Map()
       this.#panelReaders.set(serverID, reader)
       type Packet =
         | { event: 'sysmon:tick'; value: SysmonTick }
@@ -122,7 +122,8 @@ class MetricsStore {
       void panelStream<Packet>('MonitorWatch', [], reader.signal, (packet) => {
         if (packet.event === 'sysmon:tick') this.push(serverID, packet.value)
         else this.#setStatus(serverID, { ...packet.value, serverID })
-      }).catch((err: unknown) => {
+      }).catch(async (err: unknown) => {
+        const { toUserError } = await import('../api/errors')
         if (reader.signal.aborted) return
         const failure = toUserError(err)
         this.#setStatus(serverID, {
@@ -152,8 +153,8 @@ class MetricsStore {
     this.byServer = rest
     this.#setStatus(serverID, undefined)
     if (inPanel) {
-      this.#panelReaders.get(serverID)?.abort()
-      this.#panelReaders.delete(serverID)
+      this.#panelReaders?.get(serverID)?.abort()
+      this.#panelReaders?.delete(serverID)
       return
     }
     if (!hasRuntime) {

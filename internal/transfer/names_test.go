@@ -18,7 +18,7 @@ import (
 
 type memConns struct{ c *sftp.Client }
 
-func (m memConns) SFTP(string) (*sftp.Client, error) { return m.c, nil }
+func (m memConns) StreamSFTP(string) (*sftp.Client, error) { return m.c, nil }
 
 // memClient is an SFTP client on an empty in-memory server of its own.
 func memClient(t *testing.T) *sftp.Client {
