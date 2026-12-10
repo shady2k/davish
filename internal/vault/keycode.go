@@ -73,7 +73,9 @@ func FormatSecretKey(k []byte) string {
 // ParseSecretKey reads a typed Secret Key, with or without its DK1 prefix.
 func ParseSecretKey(s string) ([]byte, error) {
 	c := normalize(s)
-	c = strings.TrimPrefix(c, secretPrefix)
+	if len(c) == len(secretPrefix)+secretChars+secretCheck {
+		c = strings.TrimPrefix(c, secretPrefix)
+	}
 	return decodeChecked(c, secretChars, secretCheck, SecretKeyLen, checkLabelSK)
 }
 

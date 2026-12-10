@@ -23,6 +23,28 @@ func TestSecretKeyCodeRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSecretKeyCodeBodyStartsWithDK1(t *testing.T) {
+	// The first 15 bits encode D, K and 1 in Crockford base32.
+	key := make([]byte, SecretKeyLen)
+	key[0], key[1] = 0x6c, 0xc2
+	prefixed := FormatSecretKey(key)
+	body, ok := strings.CutPrefix(prefixed, "DK1-")
+	if !ok || !strings.HasPrefix(body, "DK1") {
+		t.Fatalf("expected DK1 prefix and DK1 body, got %q", prefixed)
+	}
+
+	t.Run("with prefix", func(t *testing.T) {
+		if got, err := ParseSecretKey(prefixed); err != nil || !bytes.Equal(got, key) {
+			t.Fatalf("parse %q = %x, %v", prefixed, got, err)
+		}
+	})
+	t.Run("without prefix", func(t *testing.T) {
+		if got, err := ParseSecretKey(body); err != nil || !bytes.Equal(got, key) {
+			t.Fatalf("parse %q = %x, %v", body, got, err)
+		}
+	})
+}
+
 func TestRecoveryKeyCodeRoundTrip(t *testing.T) {
 	for range 200 {
 		k, _ := NewRecoveryKey()
