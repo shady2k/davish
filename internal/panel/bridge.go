@@ -25,7 +25,7 @@ import (
 const (
 	bridgeVersion      = "davish-panel-v4"
 	execOp             = "exec"
-	maxFrame           = 2 << 20
+	maxFrame           = 4 << 20
 	readRequestTimeout = 30 * time.Second
 	// Give the launcher time to present and resolve a human confirmation,
 	// while bounding the wait if the launcher never sends a final reply.
