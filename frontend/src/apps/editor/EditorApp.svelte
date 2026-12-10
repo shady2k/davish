@@ -336,6 +336,8 @@
           return
         }
       }
+      // Other tabs can be edited while a save is awaiting its response.
+      if (c.window && !canClose()) return
     }
     if (c.window) {
       if (embedded?.closeEditor) embedded.closeEditor()
