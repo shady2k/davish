@@ -26,11 +26,8 @@ import (
 // app is the name commands are recorded under in the audit log.
 const app = "keys"
 
-// Conns provides the key files and the keys Davish logs in with.
-type Conns interface {
-	conn.TransportSource
-	LoginKeys(ctx context.Context, serverID string) ([]string, error)
-}
+// LoginKeys lists the fingerprints that Davish may use to log in.
+type LoginKeys func(context.Context, string) ([]string, error)
 
 // Runner runs a command on a server and records it in the audit log.
 type Runner interface {
@@ -39,14 +36,15 @@ type Runner interface {
 
 // Service manages keys on each server.
 type Service struct {
-	conns Conns
+	conns conn.TransportSource
+	login LoginKeys
 	run   Runner
 	now   func() time.Time
 }
 
 // New creates the service.
-func New(conns Conns, run Runner) *Service {
-	return &Service{conns: conns, run: run, now: time.Now}
+func New(conns conn.TransportSource, run Runner, login LoginKeys) *Service {
+	return &Service{conns: conns, login: login, run: run, now: time.Now}
 }
 
 // AuthorizedKey is one key allowed to log in.
@@ -91,11 +89,14 @@ func (s *Service) Authorized(ctx context.Context, serverID string) (Authorized, 
 	if err != nil {
 		return Authorized{}, keyFileError(err, apperr.FSPermissionDenied, "cannot read authorized_keys")
 	}
-	login, err := s.conns.LoginKeys(ctx, serverID)
+	out.Keys = parseAuthorized(data)
+	if s.login == nil {
+		return out, nil
+	}
+	login, err := s.login(ctx, serverID)
 	if err != nil {
 		return Authorized{}, err
 	}
-	out.Keys = parseAuthorized(data)
 	for i := range out.Keys {
 		out.Keys[i].Login = slices.Contains(login, out.Keys[i].Fingerprint)
 	}
@@ -199,6 +200,9 @@ func (s *Service) PlanRemove(ctx context.Context, serverID, fingerprint string) 
 }
 
 func (s *Service) planRemove(ctx context.Context, serverID, fingerprint string, stamp time.Time) (KeyPlan, error) {
+	if s.login == nil {
+		return KeyPlan{}, apperr.New(apperr.PlatformUnsupported, "Removing authorized keys requires the desktop app to identify the current login keys.")
+	}
 	a, err := s.Authorized(ctx, serverID)
 	if err != nil {
 		return KeyPlan{}, err

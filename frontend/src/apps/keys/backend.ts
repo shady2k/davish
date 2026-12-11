@@ -15,10 +15,12 @@ import {
   keysRemove,
   keysServer,
 } from '../../lib/api/keys'
-import { hasRuntime } from '../../lib/api/runtime'
+import { hasHostBindings } from '../../lib/api/runtime'
 import * as mock from './mock'
 
-export const backend = hasRuntime
+const inPanel = import.meta.env.MODE === 'panel'
+
+export const backend = hasHostBindings
   ? {
       authorized: keysAuthorized,
       planAdd: keysPlanAdd,
@@ -30,7 +32,7 @@ export const backend = hasRuntime
       create: keysCreate,
       planGitTest: keysPlanGitTest,
       gitTest: keysGitTest,
-      local: keysLocal,
+      local: inPanel ? async () => [] : keysLocal,
       generateLocal: keysGenerateLocal,
     }
   : {

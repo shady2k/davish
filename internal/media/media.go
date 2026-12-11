@@ -2,7 +2,7 @@
 //
 // The webview cannot read SFTP, and the file bindings carry whole files as
 // base64, capped at fs.MaxRead. So the app's own asset server answers
-// /media/<token>/<name> by reading the file over SFTP as the <img> or
+// /media/<token>/<name> by reading the file through the selected transport as the <img> or
 // <video> asks for it. http.ServeContent answers Range requests, so a
 // video seeks by fetching only the part it needs, at most Chunk at a time.
 //
@@ -20,16 +20,17 @@
 package media
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"io"
 	"log/slog"
 	"net/http"
 	"path"
 	"strconv"
 	"strings"
 	"sync"
-
-	"github.com/pkg/sftp"
+	"time"
 
 	"davish/internal/apperr"
 	"davish/internal/conn"
@@ -40,11 +41,6 @@ import (
 
 // Prefix is the URL path the asset server routes here.
 const Prefix = "/media/"
-
-// Conns hands out each server's SFTP client.
-type Conns interface {
-	StreamSFTP(serverID string) (*sftp.Client, error)
-}
 
 // Gate refuses while the app is locked.
 type Gate interface {
@@ -58,7 +54,7 @@ type target struct {
 
 // Server registers files and serves them by token.
 type Server struct {
-	conns Conns
+	conns conn.TransportSource
 	gate  Gate
 	log   *slog.Logger
 
@@ -70,7 +66,7 @@ type Server struct {
 }
 
 // New returns a Server reading through conns while gate allows it.
-func New(conns Conns, gate Gate, log *slog.Logger) *Server {
+func New(conns conn.TransportSource, gate Gate, log *slog.Logger) *Server {
 	return &Server{conns: conns, gate: gate, log: log, tokens: map[string]target{}}
 }
 
@@ -174,32 +170,79 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	sc, err := s.conns.StreamSFTP(t.serverID)
+	files, err := conn.FilesFor(s.conns, t.serverID)
 	if err != nil {
 		w.WriteHeader(http.StatusBadGateway)
 		return
 	}
-	f, err := sc.Open(t.path)
-	if err != nil {
+	// The zero-byte read opens the file and obtains attributes from that
+	// handle. Stat alone can describe a symlink instead of its target.
+	info, err := files.Read(r.Context(), t.path, conn.ReadOptions{
+		Range: &conn.ByteRange{}, Metadata: true, RegularOnly: true,
+	})
+	if err != nil || !info.Info.Mode.IsRegular() || info.Info.Version.Size < 0 {
 		s.log.Warn("media open", "path", t.path, "err", err)
-		http.NotFound(w, r)
-		return
-	}
-	defer f.Close() //nolint:errcheck // read only
-	fi, err := f.Stat()
-	if err != nil || fi.IsDir() {
 		http.NotFound(w, r)
 		return
 	}
 	h := w.Header()
 	h.Set("Content-Type", ContentType(t.path))
+	capRange(r)
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "sandbox")
-	capRange(r)
-	// ServeContent answers Range, conditional requests and HEAD; *sftp.File
-	// seeks without reading what it skips.
-	http.ServeContent(w, r, fi.Name(), fi.ModTime(), f)
+	version := info.Info.Version
+	reader := &fileRanges{ctx: r.Context(), files: files, path: t.path, version: version}
+	http.ServeContent(w, r, info.Info.Name, time.Unix(version.ModTime, 0), io.NewSectionReader(reader, 0, version.Size))
+}
+
+type fileRanges struct {
+	ctx     context.Context
+	files   conn.FileOps
+	path    string
+	version conn.FileVersion
+	offset  int64
+	data    []byte
+}
+
+func (r *fileRanges) ReadAt(p []byte, offset int64) (int, error) {
+	if offset >= r.version.Size {
+		return 0, io.EOF
+	}
+	done := 0
+	for len(p) > 0 && offset < r.version.Size {
+		if offset < r.offset || offset-r.offset >= int64(len(r.data)) {
+			if err := r.fill(offset); err != nil {
+				return done, err
+			}
+		}
+		n := copy(p, r.data[offset-r.offset:])
+		p = p[n:]
+		done += n
+		offset += int64(n)
+	}
+	if len(p) > 0 {
+		return done, io.EOF
+	}
+	return done, nil
+}
+
+func (r *fileRanges) fill(offset int64) error {
+	const block = 1 << 20
+	length := min(int64(block), r.version.Size-offset)
+	result, err := r.files.Read(r.ctx, r.path, conn.ReadOptions{
+		Range:    &conn.ByteRange{Offset: offset, Length: length},
+		Metadata: true, RegularOnly: true,
+	})
+	if err != nil {
+		return err
+	}
+	// Content versions can name one range. Size and mtime describe the whole file.
+	if result.Info.Version.Size != r.version.Size || result.Info.Version.ModTime != r.version.ModTime || int64(len(result.Data)) != length {
+		return apperr.New(apperr.FSChanged, "the file changed during the transfer")
+	}
+	r.offset, r.data = offset, result.Data
+	return nil
 }
 
 // types are set here rather than guessed from the system's table, which

@@ -4,9 +4,14 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
 
 	"golang.org/x/crypto/ssh"
+
+	"davish/internal/apperr"
+	"davish/internal/audit"
+	"davish/internal/platform"
 )
 
 // runScript runs a fixed script once and returns its @@sections. Like the
@@ -31,4 +36,39 @@ func runScript(ctx context.Context, client *ssh.Client, tg target, script string
 		return nil, fmt.Errorf("run script: %w", err)
 	}
 	return NewReader(bytes.NewReader(out)).sections()
+}
+
+// details uses the launcher-bound host when the desktop does not own an SSH client.
+func (s *Service) details(ctx context.Context, id, feature string, script func(target) string) (map[string][]string, error) {
+	if s.opts.Transport != nil {
+		// The bridge's remote monitor collector serves Linux hosts. Local
+		// details still run on the selected local host, through the launcher.
+		os := platform.Linux
+		if s.opts.Local != nil {
+			os = platform.OS(runtime.GOOS)
+		}
+		tg, ok := targetFor(os)
+		if !ok {
+			return nil, apperr.New(apperr.PlatformUnsupported, feature+" are not available for this OS")
+		}
+		line, stdin := tg.launch(script(tg))
+		result, err := audit.NewRunner(s.opts.Transport, nil).RunInput(ctx, id, "monitor", line, []byte(stdin))
+		if err != nil {
+			return nil, err
+		}
+		if result.Exit != 0 {
+			return nil, apperr.New(apperr.CmdFailed, "the selected host could not provide "+feature)
+		}
+		return NewReader(bytes.NewReader(result.Stdout)).sections()
+	}
+	os := s.clients.WaitPlatform(ctx, id)
+	client, err := s.clients.Client(id)
+	if err != nil {
+		return nil, err
+	}
+	tg, ok := targetFor(os)
+	if !ok {
+		return nil, apperr.New(apperr.PlatformUnsupported, feature+" are not available for this OS")
+	}
+	return runScript(ctx, client, tg, script(tg))
 }

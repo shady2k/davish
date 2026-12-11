@@ -27,7 +27,6 @@ import (
 	"davish/internal/media"
 	"davish/internal/ollama"
 	"davish/internal/ports"
-	"davish/internal/sshkeys"
 	"davish/internal/store"
 	"davish/internal/sudo"
 	davsync "davish/internal/sync"
@@ -60,9 +59,8 @@ type App struct {
 	sudo        *sudo.Keeper
 	logs        *logs.Service
 	lock        *lock.Service
-	keys        *sshkeys.Service
-	fleet       *fleet.Service
 	ollama      *ollama.Service
+	fleet       *fleet.Service
 	tunnels     *ports.Tunnels
 	browser     *ports.Browser
 	updates     *update.Service
@@ -138,8 +136,8 @@ func New(version string) (*App, error) {
 	transport := conn.TransportSource(a.conns)
 	runner := audit.NewRunner(transport, a.audit)
 	runner.LogTo(log)
-	a.hostApps = newHostApps(transport, runner, a.audit, emitter{a}, log)
-	a.media = media.New(a.conns, a.lock, log)
+	a.hostApps = newHostApps(transport, runner, a.audit, emitter{a}, log, a.conns.LoginKeys)
+	a.media = media.New(transport, a.lock, log)
 	// The emitter passes it every event, so it forgets a password when the
 	// session ends.
 	a.sudo = sudo.New(runner)
@@ -148,7 +146,6 @@ func New(version string) (*App, error) {
 	a.docker.UseRoot(a.sudo)
 	a.cron.UseRoot(a.sudo)
 	a.nginx.UseRoot(a.sudo)
-	a.keys = sshkeys.New(a.conns, runner)
 	a.fleet = fleet.New(a.terms, a.audit, emitter{a}, log)
 	a.databases.UseRoot(a.sudo)
 	a.databases.UseLogins(a.secrets)

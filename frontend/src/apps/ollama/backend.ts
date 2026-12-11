@@ -17,7 +17,7 @@ import {
   type OllamaModel,
   type PullProgress,
 } from '../../lib/api/ollama'
-import { hasRuntime } from '../../lib/api/runtime'
+import { hasHostBindings } from '../../lib/api/runtime'
 
 type PullHandler = (p: PullProgress) => void
 type ChatHandler = (e: OllamaChatEvent) => void
@@ -91,7 +91,7 @@ function finishPull(key: string, p: PullProgress) {
   emitPull(p)
 }
 
-export const backend = hasRuntime
+export const backend = hasHostBindings
   ? {
       find: ollamaFind,
       version: ollamaVersion,

@@ -1,30 +1,58 @@
 package media
 
 import (
+	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strings"
 	"testing"
-
-	"github.com/pkg/sftp"
 
 	"davish/internal/conn"
 	"davish/internal/events"
 	"davish/internal/lock"
 )
 
-// conns hands every server the same in-memory SFTP client.
-type conns struct{ c *sftp.Client }
+type conns map[string]string
 
-func (o conns) StreamSFTP(string) (*sftp.Client, error) { return o.c, nil }
+func (o conns) Transport(string) conn.Transport { return o }
+func (o conns) Exec(context.Context, conn.ExecRequest) (conn.ExecResult, error) {
+	return conn.ExecResult{}, conn.ErrUnsupported
+}
+func (o conns) SFTP() conn.FileOps { return o }
+func (o conns) Stat(context.Context, string) (conn.FileInfo, error) {
+	return conn.FileInfo{}, conn.ErrUnsupported
+}
 
-type noConn struct{}
+func (o conns) List(context.Context, string) ([]conn.FileInfo, error) {
+	return nil, conn.ErrUnsupported
+}
 
-func (noConn) StreamSFTP(string) (*sftp.Client, error) { return nil, errors.New("not connected") }
+func (o conns) Write(context.Context, string, []byte, conn.FileVersion) (conn.FileInfo, error) {
+	return conn.FileInfo{}, conn.ErrUnsupported
+}
+
+func (o conns) Read(_ context.Context, p string, opts conn.ReadOptions) (conn.ReadResult, error) {
+	body, ok := o[p]
+	if !ok {
+		return conn.ReadResult{}, fs.ErrNotExist
+	}
+	mode := fs.FileMode(0o644)
+	if body == "<dir>" {
+		mode = fs.ModeDir | 0o755
+	}
+	span := opts.Range
+	start := min(span.Offset, int64(len(body)))
+	end := min(start+span.Length, int64(len(body)))
+	return conn.ReadResult{
+		Info: conn.FileInfo{Name: path.Base(p), Mode: mode, Version: conn.FileVersion{Size: int64(len(body))}},
+		Data: []byte(body[start:end]),
+	}, nil
+}
 
 type gate struct{ locked bool }
 
@@ -35,42 +63,10 @@ func (g *gate) Check() error {
 	return nil
 }
 
-// memSFTP is an SFTP client on an in-memory server holding files.
-func memSFTP(t *testing.T, files map[string]string) *sftp.Client {
-	t.Helper()
-	a, b := net.Pipe()
-	srv := sftp.NewRequestServer(a, sftp.InMemHandler())
-	go func() { _ = srv.Serve() }()
-	c, err := sftp.NewClientPipe(b, b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = c.Close(); _ = srv.Close() })
-	for name, body := range files {
-		if body == "<dir>" {
-			if err := c.Mkdir(name); err != nil {
-				t.Fatal(err)
-			}
-			continue
-		}
-		f, err := c.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := f.Write([]byte(body)); err != nil {
-			t.Fatal(err)
-		}
-		if err := f.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return c
-}
-
 func newServer(t *testing.T, files map[string]string) (*Server, *gate) {
 	t.Helper()
 	g := &gate{}
-	return New(conns{memSFTP(t, files)}, g, slog.New(slog.DiscardHandler)), g
+	return New(conns(files), g, slog.New(slog.DiscardHandler)), g
 }
 
 func get(s *Server, method, url string) *httptest.ResponseRecorder {
@@ -345,7 +341,7 @@ func TestMissingAndDirectory(t *testing.T) {
 }
 
 func TestNoConnection(t *testing.T) {
-	s := New(noConn{}, &gate{}, slog.New(slog.DiscardHandler))
+	s := New(nil, &gate{}, slog.New(slog.DiscardHandler))
 	if w := get(s, http.MethodGet, mustURL(t, s, "a", "/p.png")); w.Code != http.StatusBadGateway {
 		t.Errorf("got %d", w.Code)
 	}
@@ -378,7 +374,7 @@ func (g *lockingGate) Check() error {
 
 func TestLockDuringURLForgetsTheNewToken(t *testing.T) {
 	g := &lockingGate{}
-	s := New(conns{memSFTP(t, map[string]string{"/p.png": "picture"})}, g, slog.New(slog.DiscardHandler))
+	s := New(conns{"/p.png": "picture"}, g, slog.New(slog.DiscardHandler))
 	g.s = s
 	u, err := s.URL("a", "/p.png")
 	if err == nil {

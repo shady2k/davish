@@ -1,7 +1,7 @@
 // Pictures and video read from a server for the Viewer (internal/media).
 import * as App from '../../../wailsjs/go/app/App'
 
-import { hasRuntime } from './runtime'
+import { hasHostBindings } from './runtime'
 
 export type MediaKind = 'picture' | 'video'
 
@@ -37,15 +37,19 @@ export function isMedia(path: string): boolean {
 /** A URL the webview loads serverID's file from, valid until mediaRelease, a lock or a disconnect. */
 export function mediaURL(serverID: string, path: string): Promise<string> {
   // The browser preview has no server: video fails into the Viewer's message.
-  if (!hasRuntime)
+  if (!hasHostBindings)
     return Promise.resolve(mediaKind(path) === 'picture' ? demoPicture(path) : 'data:,')
-  return App.MediaURL(serverID, path)
+  return App.MediaURL(serverID, path).then((url) =>
+    import.meta.env.MODE === 'panel' ? new URL('.' + url, location.href).href : url,
+  )
 }
 
 /** Lets the app forget a URL from mediaURL. */
 export function mediaRelease(url: string): Promise<void> {
-  if (!hasRuntime) return Promise.resolve()
-  return App.MediaRelease(url)
+  if (!hasHostBindings) return Promise.resolve()
+  return App.MediaRelease(
+    import.meta.env.MODE === 'panel' ? url.slice(url.indexOf('/media/')) : url,
+  )
 }
 
 // The browser preview has no server: a plain picture stands in.

@@ -15,6 +15,9 @@ import (
 // allowlist is scoped to the selected applet and never includes shell,
 // connection management, native dialogs or credential handling.
 var hostBindings = map[string]string{
+	"monitor": `MonitorProcesses@ MonitorGPUProcesses@ MonitorSystemInfo@`,
+	"keys": `KeysAuthorized@ KeysPlanAdd@ KeysAdd@ KeysPlanRemove@ KeysRemove@
+		KeysServer@ KeysPlanCreate@ KeysCreate@ KeysPlanGitTest@ KeysGitTest@`,
 	"services": `ServicesList@ ServicesStatus@ ServicesJournal@ ServicesPlan
 		ServicesAct@ ServicesPlanRemove@ ServicesRemove@`,
 	"docker": `DockerList@ DockerStats@ DockerInspect@ DockerLogs@ DockerDiskUse@
@@ -42,14 +45,17 @@ var hostBindings = map[string]string{
 		DatabaseFind@ DatabaseSQLite@ DatabaseSQLiteBackup@ DatabaseSQLiteRestoreLine DatabaseSQLiteRows@`,
 	"files": `FilesHome@ FilesList@ FilesStat@ FilesRead@ FilesMkdir@ FilesCreate@
 		FilesRename@ FilesPlanRemove@ FilesRemove@ FilesPlanCompress@ FilesCompress@
-		FilesSave@ FilesAccess@ FilesSearch@ FilesCancelSearch`,
+		FilesSave@ FilesAccess@ FilesSearch@ FilesCancelSearch MediaURL@ MediaRelease`,
 	"logs":     `LogsSearch@ LogsCancelSearch LogsAround@`,
 	"snippets": "",
 	"widgets":  "",
 }
 
 func mountHostBindings(p *panel, source conn.TransportSource) {
-	appFor := app.PanelBindings(source)
+	if p.unavailable != "" {
+		return
+	}
+	appFor := app.PanelBindings(source, p.monitor, p.media)
 	for _, key := range strings.Fields(hostBindings[p.module]) {
 		name := strings.TrimSuffix(key, "@")
 		p.bindings[name] = bindHostMethod(appFor, name, key != name)

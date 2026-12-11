@@ -11,7 +11,7 @@ import { get, writable } from 'svelte/store'
 
 import { installPanelBindings } from './lib/api/panel'
 import { lang, loadLang, t } from './lib/i18n'
-import { ollamaUnavailable, systemdUnavailable } from './lib/i18n/panel'
+import { desktopActionUnavailable, ollamaUnavailable, systemdUnavailable } from './lib/i18n/panel'
 import { launcherTheme, type PanelTheme } from './panelTheme'
 
 async function read<T>(path: string): Promise<T> {
@@ -28,8 +28,14 @@ interface Bootstrap {
   module: string
   parentOrigin: string
   theme?: PanelTheme
-  unavailable?: 'ollama-dial'
+  unavailable?: keyof typeof unavailableText
 }
+
+// A module the launcher cannot offer keeps its applet unloaded and says why.
+const unavailableText = {
+  'ollama-dial': ollamaUnavailable,
+  'widgets-desktop': desktopActionUnavailable,
+} as const
 
 const theme = writable<PanelTheme | undefined>()
 theme.subscribe((next) => {
@@ -71,7 +77,7 @@ try {
       app,
       component,
       theme,
-      unavailable: unavailable === 'ollama-dial' ? ollamaUnavailable[lang] : undefined,
+      unavailable: unavailable ? unavailableText[unavailable][lang] : undefined,
       embedded: {
         host,
         systemdUnavailable: systemdUnavailable[lang],

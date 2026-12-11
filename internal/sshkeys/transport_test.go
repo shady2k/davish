@@ -52,7 +52,7 @@ func TestKeysReportDisconnectedHost(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			hosts := keyHosts{conn.TransportFor(func(string) conn.Transport { return keyTransport{files: tc.files} })}
-			s := New(hosts, nil)
+			s := New(hosts, nil, nil)
 			var err error
 			if tc.authorized {
 				_, err = s.Authorized(t.Context(), "s")

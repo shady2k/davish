@@ -45,6 +45,7 @@ func mountMonitor(p *panel, source conn.TransportSource) {
 		options.Local = localmon.New()
 		id = sysmon.LocalID
 	}
+	p.monitor = sysmon.New(nil, nil, slog.Default(), options)
 	var watching atomic.Bool
 	p.streams = map[string]http.HandlerFunc{
 		"MonitorWatch": func(w http.ResponseWriter, r *http.Request) {

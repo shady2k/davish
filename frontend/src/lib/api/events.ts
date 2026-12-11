@@ -206,6 +206,7 @@ export interface AuditEntry {
 }
 
 function on<T>(name: EventName, handler: (payload: T) => void): Unsubscribe {
+  if (import.meta.env.MODE === 'panel') return () => {}
   return EventsOn(name, (payload: T) => handler(payload))
 }
 

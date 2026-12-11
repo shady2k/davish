@@ -36,3 +36,15 @@ export const ollamaUnavailable = {
   ar: 'لا توفر اللوحة اتصال HTTP بخدمة Ollama على هذا المضيف.',
   pt: 'O painel não oferece conexão HTTP ao Ollama neste host.',
 } satisfies Record<Lang, string>
+
+export const desktopActionUnavailable = {
+  vi: 'Thao tác này cần ứng dụng máy tính.',
+  en: 'This action requires the desktop app.',
+  zh: '此操作需要桌面应用。',
+  es: 'Esta acción requiere la aplicación de escritorio.',
+  de: 'Diese Aktion erfordert die Desktop-App.',
+  ko: '이 작업에는 데스크톱 앱이 필요합니다.',
+  fr: 'Cette action nécessite l’application de bureau.',
+  ar: 'يتطلب هذا الإجراء تطبيق سطح المكتب.',
+  pt: 'Esta ação requer o aplicativo para desktop.',
+} satisfies Record<Lang, string>

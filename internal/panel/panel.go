@@ -5,12 +5,16 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"davish/internal/conn"
+	"davish/internal/lock"
+	"davish/internal/media"
+	"davish/internal/sysmon"
 )
 
 const (
@@ -26,6 +30,8 @@ type panel struct {
 	host, module, origin, theme string
 	unavailable                 string
 	local                       bool
+	monitor                     *sysmon.Service
+	media                       *media.Server
 	bindings                    map[string]binding
 	streams                     map[string]http.HandlerFunc
 }
@@ -36,6 +42,9 @@ var specialModules = map[string]func(*panel, conn.TransportSource){
 	"deploy":  mountDeploy,
 	"ollama": func(p *panel, _ conn.TransportSource) {
 		p.unavailable = "ollama-dial"
+	},
+	"widgets": func(p *panel, _ conn.TransportSource) {
+		p.unavailable = "widgets-desktop"
 	},
 	logModule: mountLogs,
 }
@@ -73,6 +82,9 @@ func bindHost(p *panel, source conn.TransportSource, mount func(*panel, conn.Tra
 	}
 	if p.bindings == nil {
 		p.bindings = make(map[string]binding)
+	}
+	if p.module == "files" {
+		p.media = media.New(source, &lock.Service{}, slog.Default())
 	}
 	mountHostBindings(p, source)
 }
