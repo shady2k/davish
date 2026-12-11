@@ -1,5 +1,6 @@
-import { lang, type Lang } from '../i18n'
+import { lang, t, type Lang } from '../i18n'
 import { transportTruncated, transportUnsupported } from '../i18n/panel'
+import { toUserError, type ErrorCode } from './errors'
 
 // The embedded document calls only the bindings mounted for its own module.
 // The launcher-selected host is captured by the Go binding, never an operand.
@@ -62,17 +63,24 @@ export function installPanelBindings() {
   Object.defineProperty(window, 'go', { value: { app: { App: calls } } })
 }
 
-// A typed cause names the sentence; the bridge's own message is Go's text,
-// which belongs in the log. An unknown cause keeps the message as it is.
+// A named cause names the sentence; the bridge's own message is Go's text,
+// which belongs in the log. A cause nobody named leaves the status without a
+// message, so the applet falls back to its own localised hint instead of
+// printing Go's words.
 const STATUS_REASONS: Record<string, Record<Lang, string>> = {
   'transport-unsupported': transportUnsupported,
   'transport-truncated': transportTruncated,
 }
 
-export function statusText(
-  reason: string | undefined,
-  message: string | undefined,
-): string | undefined {
-  const line = reason ? STATUS_REASONS[reason] : undefined
-  return line ? line[lang] : message
+export function statusText(reason: string | undefined): string | undefined {
+  if (!reason) return undefined
+  const line = STATUS_REASONS[reason]
+  if (line) return line[lang]
+  // A coded failure (internal/apperr) already has a sentence of its own.
+  return Object.hasOwn(t.errors, reason) ? t.errors[reason as ErrorCode] : undefined
+}
+
+/** The Monitor status a failed launch stream leaves: the reader's sentence, never the report's detail. */
+export function streamFailureStatus(err: unknown): { state: 'error'; message: string } {
+  return { state: 'error', message: toUserError(err).message }
 }

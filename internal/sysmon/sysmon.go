@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"davish/internal/apperr"
 	"davish/internal/conn"
 	"davish/internal/events"
 	"davish/internal/platform"
@@ -378,10 +379,15 @@ func (s *Service) runBound(ctx context.Context, serverID string) {
 	}
 }
 
-// reasonOf names the causes a frame translates. Message keeps the Go text,
-// which is a bug report's, not a reader's.
+// reasonOf names the cause a frame translates. A coded failure keeps its
+// code, the transport's own limits keep theirs, and anything else has no
+// reason: the frame then says only that no reading came back. Message keeps
+// the Go text, which is a bug report's, not a reader's.
 func reasonOf(err error) string {
+	var coded *apperr.Error
 	switch {
+	case errors.As(err, &coded):
+		return string(coded.Code)
 	case errors.Is(err, conn.ErrUnsupported):
 		return ReasonTransportUnsupported
 	case errors.Is(err, conn.ErrTruncated):

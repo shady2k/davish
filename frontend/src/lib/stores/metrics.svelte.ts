@@ -8,7 +8,7 @@ import {
   type Unsubscribe,
 } from '../api/events'
 import { monitorUnwatch, monitorWatch } from '../api/monitor'
-import { panelStream, statusText } from '../api/panel'
+import { panelStream, statusText, streamFailureStatus } from '../api/panel'
 import { hasRuntime } from '../api/runtime'
 
 export type Metrics = Omit<SysmonTick, 'serverID'>
@@ -125,18 +125,11 @@ class MetricsStore {
           this.#setStatus(serverID, {
             ...packet.value,
             serverID,
-            message: statusText(packet.value.reason, packet.value.message),
+            message: statusText(packet.value.reason),
           })
-      }).catch(async (err: unknown) => {
-        const { toUserError } = await import('../api/errors')
+      }).catch((err: unknown) => {
         if (reader.signal.aborted) return
-        const failure = toUserError(err)
-        this.#setStatus(serverID, {
-          serverID,
-          state: 'error',
-          os: 'unknown',
-          message: failure.detail,
-        })
+        this.#setStatus(serverID, { serverID, os: 'unknown', ...streamFailureStatus(err) })
       })
       return
     }

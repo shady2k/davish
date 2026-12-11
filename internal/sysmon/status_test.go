@@ -1,6 +1,7 @@
 package sysmon
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"davish/internal/apperr"
 	"davish/internal/conn"
 	"davish/internal/events"
 	"davish/internal/platform"
@@ -262,6 +264,76 @@ func TestReasonOfNamesTypedCauses(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			if got := reasonOf(c.err); got != c.want {
 				t.Fatalf("reasonOf(%v) = %q, want %q", c.err, got, c.want)
+			}
+		})
+	}
+}
+
+// A stream that answers with one fixed error, like a launcher refusing the
+// telemetry stream, or with bytes a collector would send.
+type streamReader struct{ err error }
+
+func (r streamReader) Read([]byte) (int, error) { return 0, r.err }
+func (r streamReader) Close() error             { return nil }
+
+type streamTransport struct{ open func() (io.ReadCloser, error) }
+
+func (t streamTransport) Exec(context.Context, conn.ExecRequest) (conn.ExecResult, error) {
+	return conn.ExecResult{}, nil
+}
+func (t streamTransport) SFTP() conn.FileOps { return nil }
+func (t streamTransport) OpenStream(context.Context, conn.StreamAction) (io.ReadCloser, error) {
+	return t.open()
+}
+
+type streamSource struct{ open func() (io.ReadCloser, error) }
+
+func (s streamSource) Transport(string) conn.Transport { return streamTransport(s) }
+
+func streamOf(open func() (io.ReadCloser, error)) streamSource { return streamSource{open} }
+
+// The frame shows a coded failure by its code, so no Go text reaches the
+// reader; the message stays for the log.
+func TestBoundCollectorNamesACodedFailure(t *testing.T) {
+	rec := &recorder{}
+	failure := apperr.New(apperr.PanelPolicyDenied, "panel host refused the operation")
+	s := New(nil, rec, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Options{Transport: streamOf(func() (io.ReadCloser, error) { return streamReader{failure}, nil })})
+	s.runBound(context.Background(), "panel")
+	got := rec.all()
+	if len(got) != 1 {
+		t.Fatalf("status events = %v, want one", got)
+	}
+	if got[0].Reason != string(apperr.PanelPolicyDenied) {
+		t.Fatalf("reason = %q, want %q", got[0].Reason, apperr.PanelPolicyDenied)
+	}
+	if !strings.Contains(got[0].Message, string(apperr.PanelPolicyDenied)) {
+		t.Fatalf("message = %q, want the Go text kept for the log", got[0].Message)
+	}
+}
+
+// A collector that ends, or answers with sections no parser can read, names no
+// cause: the frame then says only that no reading came back.
+func TestBoundCollectorHasNoReasonForRawText(t *testing.T) {
+	cases := map[string]io.Reader{
+		"ends":      bytes.NewReader(nil),
+		"malformed": bytes.NewReader(bytes.Repeat([]byte("@@end\n"), 3)),
+	}
+	for name, reader := range cases {
+		t.Run(name, func(t *testing.T) {
+			rec := &recorder{}
+			s := New(nil, rec, slog.New(slog.NewTextHandler(io.Discard, nil)),
+				Options{Transport: streamOf(func() (io.ReadCloser, error) { return io.NopCloser(reader), nil })})
+			s.runBound(context.Background(), "panel")
+			got := rec.all()
+			if len(got) != 1 {
+				t.Fatalf("status events = %v, want one", got)
+			}
+			if got[0].Reason != "" {
+				t.Fatalf("reason = %q, want none", got[0].Reason)
+			}
+			if got[0].Message == "" {
+				t.Fatal("message = empty, want the Go text kept for the log")
 			}
 		})
 	}
