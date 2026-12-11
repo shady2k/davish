@@ -371,8 +371,23 @@ func (s *Service) runBound(ctx context.Context, serverID string) {
 		_ = source.Close()
 	}
 	if err != nil && ctx.Err() == nil {
-		s.setStatus(serverID, &Status{ServerID: serverID, State: StateError, Message: err.Error()})
+		s.log.Warn("sysmon launcher collector ended", "server", serverID, "err", err)
+		s.setStatus(serverID, &Status{
+			ServerID: serverID, State: StateError, Message: err.Error(), Reason: reasonOf(err),
+		})
 	}
+}
+
+// reasonOf names the causes a frame translates. Message keeps the Go text,
+// which is a bug report's, not a reader's.
+func reasonOf(err error) string {
+	switch {
+	case errors.Is(err, conn.ErrUnsupported):
+		return ReasonTransportUnsupported
+	case errors.Is(err, conn.ErrTruncated):
+		return ReasonTransportTruncated
+	}
+	return ""
 }
 
 // readSnapshots runs the same parser and rate calculation for both

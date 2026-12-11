@@ -3,6 +3,7 @@ package sysmon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"davish/internal/conn"
 	"davish/internal/events"
 	"davish/internal/platform"
 )
@@ -213,5 +215,54 @@ func TestCloseDuringDetectionStartsNothing(t *testing.T) {
 	s.Close()
 	if n := c.asked.Load(); n != 0 {
 		t.Fatalf("asked for a client %d times after the watcher was gone", n)
+	}
+}
+
+// A transport without streaming cannot collect for the launcher's frame: the
+// status names the cause, so a frame can say it in the reader's language, and
+// keeps the Go text for the log.
+type plainTransport struct{}
+
+func (plainTransport) Exec(context.Context, conn.ExecRequest) (conn.ExecResult, error) {
+	return conn.ExecResult{}, nil
+}
+func (plainTransport) SFTP() conn.FileOps { return nil }
+
+type plainSource struct{}
+
+func (plainSource) Transport(string) conn.Transport { return plainTransport{} }
+
+func TestBoundCollectorNamesAnUnsupportedTransport(t *testing.T) {
+	rec := &recorder{}
+	s := New(nil, rec, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{Transport: plainSource{}})
+	s.runBound(context.Background(), "panel")
+	got := rec.all()
+	if len(got) != 1 {
+		t.Fatalf("status events = %v, want one", got)
+	}
+	if got[0].Reason != ReasonTransportUnsupported {
+		t.Fatalf("reason = %q, want %q", got[0].Reason, ReasonTransportUnsupported)
+	}
+	if !strings.Contains(got[0].Message, "transport operation unsupported") {
+		t.Fatalf("message = %q, want the Go text kept for the log", got[0].Message)
+	}
+}
+
+func TestReasonOfNamesTypedCauses(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"wrapped unsupported", fmt.Errorf("read script output: %w", conn.ErrUnsupported), ReasonTransportUnsupported},
+		{"truncated", conn.ErrTruncated, ReasonTransportTruncated},
+		{"no reading", errors.New("collector produced no readings"), ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := reasonOf(c.err); got != c.want {
+				t.Fatalf("reasonOf(%v) = %q, want %q", c.err, got, c.want)
+			}
+		})
 	}
 }

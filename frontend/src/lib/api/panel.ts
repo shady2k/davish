@@ -1,3 +1,6 @@
+import { lang, type Lang } from '../i18n'
+import { transportTruncated, transportUnsupported } from '../i18n/panel'
+
 // The embedded document calls only the bindings mounted for its own module.
 // The launcher-selected host is captured by the Go binding, never an operand.
 export async function panelBinding<T>(name: string, ...args: unknown[]): Promise<T> {
@@ -57,4 +60,19 @@ export function installPanelBindings() {
     },
   })
   Object.defineProperty(window, 'go', { value: { app: { App: calls } } })
+}
+
+// A typed cause names the sentence; the bridge's own message is Go's text,
+// which belongs in the log. An unknown cause keeps the message as it is.
+const STATUS_REASONS: Record<string, Record<Lang, string>> = {
+  'transport-unsupported': transportUnsupported,
+  'transport-truncated': transportTruncated,
+}
+
+export function statusText(
+  reason: string | undefined,
+  message: string | undefined,
+): string | undefined {
+  const line = reason ? STATUS_REASONS[reason] : undefined
+  return line ? line[lang] : message
 }

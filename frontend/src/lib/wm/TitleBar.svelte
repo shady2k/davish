@@ -33,46 +33,49 @@
   onpointerdown={ctx.startDrag}
   ondblclick={ctx.toggleMaximize}
 >
-  <div class="lights" class:inactive={!ctx.focused}>
-    <button class="light close" aria-label={t.window.close} onclick={() => wm.close(ctx.win.id)}>
-      <svg viewBox="0 0 85.4 85.4" aria-hidden="true">
-        <circle class="ring" cx="42.7" cy="42.7" r="42.7" />
-        <circle class="fill" cx="42.7" cy="42.7" r="39.1" />
-        <path
-          class="glyph"
-          d="m22.5 57.8 35.3-35.3c1.4-1.4 3.6-1.4 5 0l.1.1c1.4 1.4 1.4 3.6 0 5l-35.3 35.3c-1.4 1.4-3.6 1.4-5 0l-.1-.1c-1.3-1.4-1.3-3.6 0-5zm5.1-35.3 35.3 35.3c1.4 1.4 1.4 3.6 0 5l-.1.1c-1.4 1.4-3.6 1.4-5 0l-35.3-35.3c-1.4-1.4-1.4-3.6 0-5l.1-.1c1.4-1.3 3.6-1.3 5 0z"
-        />
-      </svg>
-    </button>
-    <button
-      class="light min"
-      aria-label={t.window.minimize}
-      onclick={() => wm.minimize(ctx.win.id)}
-    >
-      <svg viewBox="0 0 85.4 85.4" aria-hidden="true">
-        <circle class="ring" cx="42.7" cy="42.7" r="42.7" />
-        <circle class="fill" cx="42.7" cy="42.7" r="39.1" />
-        <path
-          class="glyph"
-          d="m17.8 39.1h49.9c1.9 0 3.5 1.6 3.5 3.5v.1c0 1.9-1.6 3.5-3.5 3.5h-49.9c-1.9 0-3.5-1.6-3.5-3.5v-.1c0-1.9 1.5-3.5 3.5-3.5z"
-        />
-      </svg>
-    </button>
-    <button
-      class="light max"
-      aria-label={t.window.maximize}
-      onclick={() => wm.toggleMaximize(ctx.win.id)}
-    >
-      <svg viewBox="0 0 85.4 85.4" aria-hidden="true">
-        <circle class="ring" cx="42.7" cy="42.7" r="42.7" />
-        <circle class="fill" cx="42.7" cy="42.7" r="39.1" />
-        <path
-          class="glyph"
-          d="m31.2 20.8h26.7c3.6 0 6.5 2.9 6.5 6.5v26.7zm23.2 43.7h-26.8c-3.6 0-6.5-2.9-6.5-6.5v-26.8z"
-        />
-      </svg>
-    </button>
-  </div>
+  <!-- A frame lives in a window the launcher owns: those lights are its own. -->
+  {#if !ctx.embedded}
+    <div class="lights" class:inactive={!ctx.focused}>
+      <button class="light close" aria-label={t.window.close} onclick={() => wm.close(ctx.win.id)}>
+        <svg viewBox="0 0 85.4 85.4" aria-hidden="true">
+          <circle class="ring" cx="42.7" cy="42.7" r="42.7" />
+          <circle class="fill" cx="42.7" cy="42.7" r="39.1" />
+          <path
+            class="glyph"
+            d="m22.5 57.8 35.3-35.3c1.4-1.4 3.6-1.4 5 0l.1.1c1.4 1.4 1.4 3.6 0 5l-35.3 35.3c-1.4 1.4-3.6 1.4-5 0l-.1-.1c-1.3-1.4-1.3-3.6 0-5zm5.1-35.3 35.3 35.3c1.4 1.4 1.4 3.6 0 5l-.1.1c-1.4 1.4-3.6 1.4-5 0l-35.3-35.3c-1.4-1.4-1.4-3.6 0-5l.1-.1c1.4-1.3 3.6-1.3 5 0z"
+          />
+        </svg>
+      </button>
+      <button
+        class="light min"
+        aria-label={t.window.minimize}
+        onclick={() => wm.minimize(ctx.win.id)}
+      >
+        <svg viewBox="0 0 85.4 85.4" aria-hidden="true">
+          <circle class="ring" cx="42.7" cy="42.7" r="42.7" />
+          <circle class="fill" cx="42.7" cy="42.7" r="39.1" />
+          <path
+            class="glyph"
+            d="m17.8 39.1h49.9c1.9 0 3.5 1.6 3.5 3.5v.1c0 1.9-1.6 3.5-3.5 3.5h-49.9c-1.9 0-3.5-1.6-3.5-3.5v-.1c0-1.9 1.5-3.5 3.5-3.5z"
+          />
+        </svg>
+      </button>
+      <button
+        class="light max"
+        aria-label={t.window.maximize}
+        onclick={() => wm.toggleMaximize(ctx.win.id)}
+      >
+        <svg viewBox="0 0 85.4 85.4" aria-hidden="true">
+          <circle class="ring" cx="42.7" cy="42.7" r="42.7" />
+          <circle class="fill" cx="42.7" cy="42.7" r="39.1" />
+          <path
+            class="glyph"
+            d="m31.2 20.8h26.7c3.6 0 6.5 2.9 6.5 6.5v26.7zm23.2 43.7h-26.8c-3.6 0-6.5-2.9-6.5-6.5v-26.8z"
+          />
+        </svg>
+      </button>
+    </div>
+  {/if}
   {@render children?.()}
   {#if active?.tag && !NOT_PER_SERVER.has(ctx.win.appId)}
     <TagChip tag={active.tag} color={active.color} solid />
