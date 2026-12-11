@@ -68,7 +68,10 @@ export interface SysmonStatus {
   /** 'unsupported': no collector for this OS. 'error': it runs but nothing comes back. */
   state: 'unsupported' | 'error'
   os: Platform
+  /** The technical reason, for a bug report. */
   message?: string
+  /** A typed cause the panel says in its own words (internal/sysmon/status.go). */
+  reason?: string
 }
 
 /** Percent for cpu, disk and GPU load; bytes for memory; bytes per second for rates. */

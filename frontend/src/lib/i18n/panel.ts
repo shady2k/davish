@@ -48,3 +48,29 @@ export const desktopActionUnavailable = {
   ar: 'يتطلب هذا الإجراء تطبيق سطح المكتب.',
   pt: 'Esta ação requer o aplicativo para desktop.',
 } satisfies Record<Lang, string>
+
+// A typed reason of a monitor status: the applet shows these instead of the
+// Go text, which is the log's.
+export const transportUnsupported = {
+  vi: 'Bảng điều khiển không đọc được số liệu từ máy chủ này.',
+  en: 'The panel cannot collect readings from this host.',
+  zh: '面板无法从此主机读取监控数据。',
+  es: 'El panel no puede leer las métricas de este equipo.',
+  de: 'Das Bedienfeld kann von diesem Host keine Messwerte lesen.',
+  ko: '패널에서 이 호스트의 측정값을 읽을 수 없습니다.',
+  fr: 'Le panneau ne peut pas lire les mesures de cet hôte.',
+  ar: 'لا تستطيع اللوحة قراءة القياسات من هذا المضيف.',
+  pt: 'O painel não consegue ler as métricas deste host.',
+} satisfies Record<Lang, string>
+
+export const transportTruncated = {
+  vi: 'Kết quả đọc lớn hơn mức bảng điều khiển chuyển được.',
+  en: 'The reading is larger than the panel can carry.',
+  zh: '读数超出面板可传输的大小。',
+  es: 'La lectura es mayor de lo que el panel puede transportar.',
+  de: 'Die Messung ist größer, als das Bedienfeld übertragen kann.',
+  ko: '측정값이 패널이 전달할 수 있는 크기보다 큽니다.',
+  fr: 'La mesure dépasse ce que le panneau peut transporter.',
+  ar: 'القراءة أكبر مما تستطيع اللوحة نقله.',
+  pt: 'A leitura é maior do que o painel consegue transportar.',
+} satisfies Record<Lang, string>
