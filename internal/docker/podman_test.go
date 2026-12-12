@@ -145,6 +145,91 @@ func TestRuntimesReportsTransportFailure(t *testing.T) {
 	}
 }
 
+// TestPodmanServedWhenDockerProbeIsRefused is the path a person takes: the
+// server runs Podman and `docker --version` is refused by policy. Listing
+// and acting must go through podman; a refusal of the docker probe used to
+// take the podman answer away and serve the server with docker ps.
+func TestPodmanServedWhenDockerProbeIsRefused(t *testing.T) {
+	refused := apperr.New(apperr.PanelPolicyDenied, "the host refused the docker command")
+	var ran []string
+	transport := runtimeTransport{exec: func(request conn.ExecRequest) (conn.ExecResult, error) {
+		line := strings.Join(request.Argv, " ")
+		ran = append(ran, line)
+		switch {
+		case slices.Equal(request.Argv, []string{"docker", "--version"}):
+			return conn.ExecResult{}, refused
+		case slices.Equal(request.Argv, []string{"podman", "--version"}):
+			return conn.ExecResult{Stdout: []byte("podman version 4.9.3")}, nil
+		case len(request.Argv) > 1 && request.Argv[0] == "podman" && request.Argv[1] == "ps":
+			return conn.ExecResult{Stdout: read(t, "podman-ps.jsonl")}, nil
+		case slices.Equal(request.Argv, []string{"podman", "restart", "web"}):
+			return conn.ExecResult{}, nil
+		}
+		t.Fatalf("a podman server ran %q", line)
+		return conn.ExecResult{}, nil
+	}}
+	service := New(audit.NewRunner(conn.TransportFor(func(string) conn.Transport { return transport }), nil))
+
+	list, err := service.List(t.Context(), "bound")
+	if err != nil {
+		t.Fatalf("list on a podman server: %v", err)
+	}
+	if len(list) != 4 {
+		t.Fatalf("listed %d containers, want podman's four", len(list))
+	}
+	if err := service.Act(t.Context(), "bound", "web", ActionRestart); err != nil {
+		t.Fatalf("restart on a podman server: %v", err)
+	}
+	want := []string{
+		"docker --version",
+		"podman --version",
+		"podman ps -a --no-trunc --format {{json .}}",
+		"podman restart web",
+	}
+	if !slices.Equal(ran, want) {
+		t.Fatalf("ran %q, want %q", ran, want)
+	}
+}
+
+// TestBothProbesRefusedKeepTheirReasons: when neither version read answers,
+// the call fails naming each cause and never guesses docker.
+func TestBothProbesRefusedKeepTheirReasons(t *testing.T) {
+	var ran []string
+	transport := runtimeTransport{exec: func(request conn.ExecRequest) (conn.ExecResult, error) {
+		line := strings.Join(request.Argv, " ")
+		ran = append(ran, line)
+		switch {
+		case slices.Equal(request.Argv, []string{"docker", "--version"}):
+			return conn.ExecResult{}, apperr.New(apperr.PanelPolicyDenied, "the host refused the docker command")
+		case slices.Equal(request.Argv, []string{"podman", "--version"}):
+			return conn.ExecResult{}, apperr.New(apperr.CmdTimeout, "podman did not answer in time")
+		}
+		t.Fatalf("no runtime was detected, yet the app ran %q", line)
+		return conn.ExecResult{}, nil
+	}}
+	service := New(audit.NewRunner(conn.TransportFor(func(string) conn.Transport { return transport }), nil))
+
+	_, err := service.List(t.Context(), "bound")
+	if err == nil {
+		t.Fatal("list without a detected runtime should fail instead of running docker ps")
+	}
+	var appErr *apperr.Error
+	if !errors.As(err, &appErr) {
+		t.Fatalf("error = %v, want an app error the panel can show", err)
+	}
+	if appErr.Code != apperr.PanelPolicyDenied {
+		t.Errorf("code = %s, want %s", appErr.Code, apperr.PanelPolicyDenied)
+	}
+	for _, want := range []string{"docker: the host refused the docker command", "podman: podman did not answer in time"} {
+		if !strings.Contains(appErr.Message, want) {
+			t.Errorf("message %q does not name %q", appErr.Message, want)
+		}
+	}
+	if want := []string{"docker --version", "podman --version"}; !slices.Equal(ran, want) {
+		t.Fatalf("ran %q, want only the two probes %q", ran, want)
+	}
+}
+
 func TestMissingDockerDaemonReportsDockerDown(t *testing.T) {
 	res := audit.Result{Exit: 1, Stderr: []byte("failed to connect to the docker API at unix:///tmp/docker.sock; check if the path is correct and if the daemon is running: dial unix /tmp/docker.sock: connect: no such file or directory")}
 	if err := checkExit(res); codeOf(err) != apperr.DockerDown {
@@ -318,14 +403,15 @@ func TestSpecFromPodmanInspect(t *testing.T) {
 func TestBin(t *testing.T) {
 	ctx := context.Background()
 	s := New(&plainRunner{res: audit.Result{Stdout: []byte("version 27.3.1")}})
-	if got := s.Bin(ctx, "s1"); got != "docker" {
-		t.Errorf("both = %s", got)
+	got, err := s.Bin(ctx, "s1")
+	if err != nil || got != "docker" {
+		t.Errorf("both = %s, %v", got, err)
 	}
 	if err := s.UseRuntime("s1", "podman"); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Bin(ctx, "s1"); got != "podman" {
-		t.Errorf("chosen = %s", got)
+	if got, err = s.Bin(ctx, "s1"); err != nil || got != "podman" {
+		t.Errorf("chosen = %s, %v", got, err)
 	}
 	transport := runtimeTransport{exec: func(request conn.ExecRequest) (conn.ExecResult, error) {
 		if slices.Equal(request.Argv, []string{"podman", "--version"}) {
@@ -334,7 +420,17 @@ func TestBin(t *testing.T) {
 		return conn.ExecResult{Exit: 127}, nil
 	}}
 	only := New(audit.NewRunner(conn.TransportFor(func(string) conn.Transport { return transport }), nil))
-	if got := only.Bin(ctx, "s1"); got != "podman" {
-		t.Errorf("podman only = %s", got)
+	if got, err = only.Bin(ctx, "s1"); err != nil || got != "podman" {
+		t.Errorf("podman only = %s, %v", got, err)
+	}
+	// An app that reaches into a container gets the probe's reason, not a
+	// guessed docker.
+	refused := New(audit.NewRunner(conn.TransportFor(func(string) conn.Transport {
+		return runtimeTransport{exec: func(conn.ExecRequest) (conn.ExecResult, error) {
+			return conn.ExecResult{}, apperr.New(apperr.PanelPolicyDenied, "the host refused the command")
+		}}
+	}), nil))
+	if _, err := refused.Bin(ctx, "s1"); codeOf(err) != apperr.PanelPolicyDenied {
+		t.Errorf("undetected = %v, want the probe's own reason", err)
 	}
 }

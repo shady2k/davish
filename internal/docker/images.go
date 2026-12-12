@@ -38,7 +38,10 @@ func (i Image) Ref() string {
 // use each. Old docker versions do not report the count, so it is taken
 // from docker ps then.
 func (s *Service) Images(ctx context.Context, serverID string) ([]Image, error) {
-	rt := s.runtime(ctx, serverID)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
 	res, err := s.read(ctx, serverID, rt.cmd("images", "--no-trunc", "--format", "{{json .}}"), readTimeout)
 	if err != nil {
 		return nil, err
@@ -159,7 +162,10 @@ func (s *Service) Image(ctx context.Context, serverID, ref string) (ImageDetail,
 	if err := CheckImage(ref); err != nil {
 		return ImageDetail{}, err
 	}
-	rt := s.runtime(ctx, serverID)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return ImageDetail{}, err
+	}
 	line := rt.cmd("history", "--no-trunc", "--format", "{{json .}}", ref).String() +
 		" && echo " + inspectSep + " && " +
 		rt.cmd("image", "inspect", "--format", "{{json .}}", ref).String()
@@ -249,7 +255,11 @@ type ImagePlan struct {
 
 // PlanImage gives the commands for an image with the server's runtime.
 func (s *Service) PlanImage(ctx context.Context, serverID, ref string) (ImagePlan, error) {
-	return planImage(s.runtime(ctx, serverID), ref)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return ImagePlan{}, err
+	}
+	return planImage(rt, ref)
 }
 
 // planImage gives the commands for an image. Removing never forces: an
@@ -267,7 +277,10 @@ func planImage(rt Runtime, ref string) (ImagePlan, error) {
 
 // RemoveImage runs docker rmi after the user confirmed command.
 func (s *Service) RemoveImage(ctx context.Context, serverID, ref, command string) error {
-	rt := s.runtime(ctx, serverID)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return err
+	}
 	p, err := planImage(rt, ref)
 	if err != nil {
 		return err

@@ -36,7 +36,11 @@ func (s *Service) Inspect(ctx context.Context, serverID, name string) (Detail, e
 	if err := CheckName(name); err != nil {
 		return Detail{}, err
 	}
-	res, err := s.read(ctx, serverID, s.runtime(ctx, serverID).cmd("inspect", "--type", "container", name), readTimeout)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return Detail{}, err
+	}
+	res, err := s.read(ctx, serverID, rt.cmd("inspect", "--type", "container", name), readTimeout)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -133,7 +137,11 @@ func (s *Service) Logs(ctx context.Context, serverID, name string) (Logs, error)
 	if err := CheckName(name); err != nil {
 		return Logs{}, err
 	}
-	cmd := s.runtime(ctx, serverID).cmd("logs", "--tail", strconv.Itoa(LogLines), "--timestamps", name)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return Logs{}, err
+	}
+	cmd := rt.cmd("logs", "--tail", strconv.Itoa(LogLines), "--timestamps", name)
 	res, err := s.read(ctx, serverID, cmd, readTimeout)
 	if err != nil {
 		return Logs{}, err

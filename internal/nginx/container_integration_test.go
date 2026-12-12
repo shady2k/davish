@@ -14,7 +14,7 @@ import (
 
 type engine string
 
-func (e engine) Bin(context.Context, string) string { return string(e) }
+func (e engine) Bin(context.Context, string) (string, error) { return string(e), nil }
 
 // A busybox container standing in for an nginx one (#370): conf.d is
 // mounted from the server, nginx.conf lives only in the container, and a

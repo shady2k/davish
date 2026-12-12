@@ -15,7 +15,10 @@ import (
 // CreateObject makes a network or a volume (kind "network" or "volume").
 // Creating removes nothing, so it runs without a confirmation.
 func (s *Service) CreateObject(ctx context.Context, serverID, kind, name string) error {
-	rt := s.runtime(ctx, serverID)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return err
+	}
 	if kind != "network" && kind != "volume" {
 		return apperr.New(apperr.InvalidInput, "unknown kind")
 	}
@@ -49,7 +52,10 @@ func podmanSet(e string) bool {
 // like name: its image, name, ports, environment the image does not set
 // itself, mounts, restart policy, network and command.
 func (s *Service) RunCommand(ctx context.Context, serverID, name string) (RunPlan, error) {
-	rt := s.runtime(ctx, serverID)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return RunPlan{}, err
+	}
 	if err := CheckName(name); err != nil {
 		return RunPlan{}, err
 	}

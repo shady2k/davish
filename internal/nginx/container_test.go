@@ -251,7 +251,7 @@ func (noConns) Exec(context.Context, conn.ExecRequest) (conn.ExecResult, error) 
 
 type engine string
 
-func (e engine) Bin(context.Context, string) string { return string(e) }
+func (e engine) Bin(context.Context, string) (string, error) { return string(e), nil }
 
 type discard struct{}
 

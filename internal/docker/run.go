@@ -14,7 +14,11 @@ import (
 // PullCommand is the pull line for ref with the server's runtime, typed
 // into a terminal so the progress shows there.
 func (s *Service) PullCommand(ctx context.Context, serverID, ref string) (string, error) {
-	return pullCommand(s.runtime(ctx, serverID), ref)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return "", err
+	}
+	return pullCommand(rt, ref)
 }
 
 func pullCommand(rt Runtime, ref string) (string, error) {
@@ -72,7 +76,11 @@ var (
 
 // PlanRun builds the run line for spec with the server's runtime.
 func (s *Service) PlanRun(ctx context.Context, serverID string, spec RunSpec) (RunPlan, error) {
-	return planRun(s.runtime(ctx, serverID), spec)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return RunPlan{}, err
+	}
+	return planRun(rt, spec)
 }
 
 // PlanDockerRun builds the docker run line for spec, for the Deploy app,

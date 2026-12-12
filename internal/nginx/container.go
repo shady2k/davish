@@ -24,17 +24,18 @@ import (
 // run in the container with docker exec.
 
 // Engine tells which container CLI a server uses, docker or podman, as the
-// Docker app picked it (ADR 0039).
+// Docker app picked it (ADR 0039). It fails when the server cannot be
+// asked, so the command is never built with a guessed runtime.
 type Engine interface {
-	Bin(ctx context.Context, serverID string) string
+	Bin(ctx context.Context, serverID string) (string, error)
 }
 
 // UseEngine lets the service reach nginx in containers through e's CLI.
 func (s *Service) UseEngine(e Engine) { s.engine = e }
 
-func (s *Service) bin(ctx context.Context, serverID string) string {
+func (s *Service) bin(ctx context.Context, serverID string) (string, error) {
 	if s.engine == nil {
-		return docker.RuntimeDocker.Bin
+		return docker.RuntimeDocker.Bin, nil
 	}
 	return s.engine.Bin(ctx, serverID)
 }
@@ -287,7 +288,10 @@ func (s *Service) ContainerList(ctx context.Context, serverID, name string) (Con
 	if err := docker.CheckName(name); err != nil {
 		return ContainerConfig{}, err
 	}
-	bin := s.bin(ctx, serverID)
+	bin, err := s.bin(ctx, serverID)
+	if err != nil {
+		return ContainerConfig{}, err
+	}
 	c, err := s.inspect(ctx, serverID, bin, name)
 	if err != nil {
 		return ContainerConfig{}, err
@@ -360,7 +364,10 @@ func (s *Service) ContainerFile(ctx context.Context, serverID, name, p string) (
 	if err := docker.CheckName(name); err != nil {
 		return "", err
 	}
-	bin := s.bin(ctx, serverID)
+	bin, err := s.bin(ctx, serverID)
+	if err != nil {
+		return "", err
+	}
 	for range 8 {
 		if !path.IsAbs(p) || path.Clean(p) != p || p == "/" || strings.ContainsAny(p, "\x00\r\n") {
 			return "", apperr.New(apperr.InvalidInput, "not a file path")
@@ -393,7 +400,10 @@ func (s *Service) target(ctx context.Context, serverID, name string) (string, co
 	if err := docker.CheckName(name); err != nil {
 		return "", container{}, err
 	}
-	bin := s.bin(ctx, serverID)
+	bin, err := s.bin(ctx, serverID)
+	if err != nil {
+		return "", container{}, err
+	}
 	c, err := s.inspect(ctx, serverID, bin, name)
 	if err != nil {
 		return "", container{}, err
@@ -442,7 +452,11 @@ func (s *Service) ContainerReload(ctx context.Context, serverID, name, command s
 	if err := docker.CheckName(name); err != nil {
 		return ReloadResult{}, err
 	}
-	_, line, sudo := containerCommands(s.bin(ctx, serverID), name)
+	bin, err := s.bin(ctx, serverID)
+	if err != nil {
+		return ReloadResult{}, err
+	}
+	_, line, sudo := containerCommands(bin, name)
 	if command != line {
 		return ReloadResult{}, apperr.New(apperr.FSStale, "the command changed since it was confirmed")
 	}

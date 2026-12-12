@@ -42,7 +42,11 @@ func CheckName(name string) error {
 
 // PlanAction describes action on the container with the server's runtime.
 func (s *Service) PlanAction(ctx context.Context, serverID, name, action string) (Plan, error) {
-	return planAction(s.runtime(ctx, serverID), name, action)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return Plan{}, err
+	}
+	return planAction(rt, name, action)
 }
 
 // planAction describes action on the container. The command depends only
@@ -68,7 +72,10 @@ func planAction(rt Runtime, name, action string) (Plan, error) {
 
 // Act runs action on the container.
 func (s *Service) Act(ctx context.Context, serverID, name, action string) error {
-	rt := s.runtime(ctx, serverID)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return err
+	}
 	if _, err := planAction(rt, name, action); err != nil {
 		return err
 	}

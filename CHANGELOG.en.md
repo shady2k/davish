@@ -9,6 +9,7 @@ Notable changes to Davish, in English. The format follows [Keep a Changelog](htt
 - **Embedded panel**: Monitor details, host SSH keys and file previews use the selected host.
 - **Embedded panel**: Logs searches and pages through the host history, actions can wait for host approval, and Overwrite checks the current file version.
 - **Editor saves** keep changes typed during a pending save and allow another attempt after the host declines a save.
+- **Docker on a Podman-only server where the docker CLI is blocked**: when `docker --version` is refused by policy or fails, the Docker app now uses Podman instead of showing nothing and running `docker ps`; when neither runtime answers, it says what each command answered instead of falling back to Docker.
 
 ### Added
 - **Embeddable Services**: a launcher can display the read-only Services module for one local or SSH host using the [panel bridge](docs/panel.md).

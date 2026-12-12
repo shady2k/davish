@@ -25,7 +25,11 @@ var projectName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 // ComposeCommand is the compose line for action on a project with the
 // server's runtime, typed into a terminal.
 func (s *Service) ComposeCommand(ctx context.Context, serverID, project, dir, file, action string) (string, error) {
-	return composeCommand(s.runtime(ctx, serverID), project, dir, file, action)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return "", err
+	}
+	return composeCommand(rt, project, dir, file, action)
 }
 
 // composeCommand is the compose line for action on a project. Without the

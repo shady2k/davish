@@ -92,7 +92,10 @@ func New(run Runner) *Service {
 
 // List returns every container, running or not, sorted by name.
 func (s *Service) List(ctx context.Context, serverID string) ([]Container, error) {
-	rt := s.runtime(ctx, serverID)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
 	res, err := s.read(ctx, serverID, rt.cmd("ps", "-a", "--no-trunc", "--format", "{{json .}}"), readTimeout)
 	if err != nil {
 		return nil, err
@@ -194,7 +197,10 @@ type Stats struct {
 // second sample to compute CPU, so this takes about two seconds; the UI
 // asks for it apart from List.
 func (s *Service) Stats(ctx context.Context, serverID string) ([]Stats, error) {
-	rt := s.runtime(ctx, serverID)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
 	if rt.Podman {
 		return s.podmanStats(ctx, serverID, rt)
 	}

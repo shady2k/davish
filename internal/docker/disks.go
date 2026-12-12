@@ -40,7 +40,10 @@ const mountsFormat = `{{.Name}}` + "\t" + `{{index .Config.Labels "com.docker.co
 // DiskUse reads docker info and the mounts of every container, running or
 // not, in two read-only commands that go to the command log like the rest.
 func (s *Service) DiskUse(ctx context.Context, serverID string) (DiskUse, error) {
-	rt := s.runtime(ctx, serverID)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return DiskUse{}, err
+	}
 	format := infoFormat
 	if rt.Podman {
 		format = podmanInfoFormat

@@ -42,7 +42,10 @@ func volumesLine(rt Runtime) string {
 
 // Volumes lists the server's volumes, largest first.
 func (s *Service) Volumes(ctx context.Context, serverID string) ([]Volume, error) {
-	rt := s.runtime(ctx, serverID)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
 	res, err := s.read(ctx, serverID, shellx.Cmd("sh", "-c", volumesLine(rt)), volumeTimeout)
 	if err != nil {
 		return nil, err
@@ -157,7 +160,11 @@ type VolumePlan struct {
 
 // PlanVolume gives the command that removes a volume with the server's runtime.
 func (s *Service) PlanVolume(ctx context.Context, serverID, name string) (VolumePlan, error) {
-	return planVolume(s.runtime(ctx, serverID), name)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return VolumePlan{}, err
+	}
+	return planVolume(rt, name)
 }
 
 // planVolume gives the command that removes a volume. Never forced: a
@@ -171,7 +178,10 @@ func planVolume(rt Runtime, name string) (VolumePlan, error) {
 
 // RemoveVolume runs docker volume rm after the user confirmed command.
 func (s *Service) RemoveVolume(ctx context.Context, serverID, name, command string) error {
-	rt := s.runtime(ctx, serverID)
+	rt, err := s.runtime(ctx, serverID)
+	if err != nil {
+		return err
+	}
 	p, err := planVolume(rt, name)
 	if err != nil {
 		return err

@@ -216,7 +216,9 @@
     const current = attempt()
     loading = true
     try {
-      await loadRuntimes().catch(() => {})
+      // A server whose runtimes cannot be told is an error, not a guess:
+      // docker ps on a Podman server hides why the detection failed.
+      await loadRuntimes()
       containers = await backend.list(win.serverID)
       // Images are cheap to read; volumes need sizes (docker system df -v),
       // so they are read once their tab is open.
