@@ -99,6 +99,3 @@ site/.astro/
 site/.blog
 
 promo
-
-# `go build ./cmd/updatesign` writes this next to the source
-/updatesign

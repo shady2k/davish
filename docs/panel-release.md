@@ -85,7 +85,7 @@ so it starts on a machine without system WebKitGTK.
    ```
 
    The script writes the manifest (`scripts/panel-manifest.mjs`), signs it
-   (`updatesign panel-sign`) and publishes the version's release. With
+   (`panelsign sign`) and publishes the version's release. With
    `PANEL_SKIP_CHANNEL=1` the channel stays where it is and the run prints the
    command that moves it.
 
@@ -93,7 +93,7 @@ so it starts on a machine without system WebKitGTK.
    (the public key below, base64):
 
    ```sh
-   go run ./cmd/updatesign panel-verify /tmp/panel-artifacts/dist/manifest.json \
+   go run ./cmd/panelsign verify /tmp/panel-artifacts/dist/manifest.json \
      <public key file>
    ```
 

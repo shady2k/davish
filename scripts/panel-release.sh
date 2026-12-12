@@ -58,7 +58,7 @@ if ! git merge-base --is-ancestor "$commit" origin/main 2>/dev/null; then
 fi
 
 node scripts/panel-manifest.mjs --version "$version" --tag "$tag" --dist "$dist" --out "$dist/manifest.json"
-go run ./cmd/updatesign panel-sign "$dist/manifest.json"
+go run ./cmd/panelsign sign "$dist/manifest.json"
 
 # The versioned release: the executables only, published once.
 if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
