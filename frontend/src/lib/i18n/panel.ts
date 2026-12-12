@@ -74,3 +74,15 @@ export const transportTruncated = {
   ar: 'القراءة أكبر مما تستطيع اللوحة نقله.',
   pt: 'A leitura é maior do que o painel consegue transportar.',
 } satisfies Record<Lang, string>
+
+export const uploadSizeLimit = {
+  vi: 'Tệp vượt quá giới hạn tải lên của bảng điều khiển.',
+  en: 'The file exceeds the panel upload size limit.',
+  zh: '文件超出面板的上传大小限制。',
+  es: 'El archivo supera el límite de tamaño de carga del panel.',
+  de: 'Die Datei überschreitet die Upload-Größenbeschränkung des Bedienfelds.',
+  ko: '파일이 패널의 업로드 크기 제한을 초과했습니다.',
+  fr: 'Le fichier dépasse la taille maximale de téléversement du panneau.',
+  ar: 'يتجاوز الملف الحد الأقصى لحجم الرفع في اللوحة.',
+  pt: 'O arquivo excede o limite de tamanho de envio do painel.',
+} satisfies Record<Lang, string>

@@ -3,6 +3,7 @@ package conn
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 )
 
@@ -15,6 +16,17 @@ type Transport interface {
 // TransportSource resolves operations for a selected server.
 type TransportSource interface {
 	Transport(serverID string) Transport
+}
+
+// DownloadPreparer opens a file on a host-bound transport for the launcher
+// to save. The ticket conveys no destination and the caller receives no bytes.
+type DownloadPreparer interface {
+	PrepareDownload(ctx context.Context, path string) (ticket string, err error)
+}
+
+// FileUploader streams one file to a transport selected by the panel.
+type FileUploader interface {
+	UploadFile(ctx context.Context, path string, size int64, body io.Reader, accepted func(int64)) error
 }
 
 // TransportFor selects the transport for a server known to the caller.

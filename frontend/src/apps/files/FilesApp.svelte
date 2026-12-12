@@ -1,6 +1,8 @@
 <script lang="ts">
   import { useAppMenu } from '../../lib/shell/menus.svelte'
-  import { tick, untrack } from 'svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
+  import { uploadPanelFile } from '../../lib/api/panel-upload'
+  import { savePanelDownload } from '../../lib/api/panel-download'
 
   import { toUserError } from '../../lib/api/errors'
   import {
@@ -32,7 +34,8 @@
     type UploadRequest,
   } from '../../lib/api/transfer'
   import { formatPct } from '../../lib/format'
-  import { t } from '../../lib/i18n'
+  import { lang, t } from '../../lib/i18n'
+  import { uploadSizeLimit } from '../../lib/i18n/panel'
   import { titled } from '../../lib/keys/bindings.svelte'
   import { useCommands } from '../../lib/keys/handlers.svelte'
   import { load, save } from '../../lib/stores/persist'
@@ -79,7 +82,7 @@
   import { type DropTarget, dropTargetAt, homes } from './remotes.svelte'
   import UploadConflictDialog, { type Answer } from './UploadConflictDialog.svelte'
 
-  let { win }: AppProps = $props()
+  let { win, embedded }: AppProps = $props()
 
   const ctx = getWindowContext()
 
@@ -158,6 +161,53 @@
   const title = $derived(cwd === null ? (server?.name ?? '') : baseName(cwd))
   const busy = $derived(summarize(transfers.list, win.serverID))
   const canTransfer = $derived(hasRuntime && connected && cwd !== null)
+
+  let panelDownload = $state<{ controller: AbortController; name: string }>()
+  const canDownload = $derived(
+    (canTransfer || (embedded !== undefined && connected)) && selected !== null && !panelDownload,
+  )
+  let panelFilePicker = $state<HTMLInputElement>()
+  let panelUpload = $state<{ controller: AbortController; file: File; accepted: number }>()
+  const canUpload = $derived(
+    canTransfer || (embedded !== undefined && cwd !== null && connected && !panelUpload),
+  )
+
+  onDestroy(() => {
+    panelDownload?.controller.abort()
+    panelUpload?.controller.abort()
+  })
+
+  async function uploadFromPicker(event: Event) {
+    const input = event.currentTarget as HTMLInputElement
+    const file = input.files?.[0]
+    input.value = ''
+    const dir = cwd
+    if (!embedded || !file || dir === null || panelUpload) return
+
+    const controller = new AbortController()
+    panelUpload = { controller, file, accepted: 0 }
+    error = ''
+    try {
+      await uploadPanelFile(
+        dir.replace(/\/$/, '') + '/' + file.name,
+        file,
+        controller.signal,
+        (accepted) => {
+          if (panelUpload) panelUpload.accepted = accepted
+        },
+      )
+      if (cwd === dir) reload()
+    } catch (e) {
+      const code = toUserError(e).code
+      error = controller.signal.aborted
+        ? t.transfers.canceled
+        : code === 'FS_TOO_LARGE'
+          ? uploadSizeLimit[lang]
+          : t.errors[code]
+    } finally {
+      panelUpload = undefined
+    }
+  }
 
   interface Place {
     label: string
@@ -435,6 +485,10 @@
   }
 
   async function pickAndUpload(folder: boolean) {
+    if (embedded) {
+      if (canUpload) panelFilePicker?.click()
+      return
+    }
     if (!canTransfer) return
     try {
       const picked = folder
@@ -447,7 +501,22 @@
   }
 
   async function download() {
-    if (!canTransfer || selected === null) return
+    if (!canDownload || selected === null) return
+    if (embedded) {
+      const file = selected
+      const controller = new AbortController()
+      panelDownload = { controller, name: baseName(file) }
+      error = ''
+      try {
+        const outcome = await savePanelDownload(file, embedded.parentOrigin, controller.signal)
+        if (outcome === 'failed') error = t.transfers.downloadFailed(baseName(file))
+      } catch (e) {
+        error = t.errors[toUserError(e).code]
+      } finally {
+        panelDownload = undefined
+      }
+      return
+    }
     try {
       transfers.add(await transferDownload(win.serverID, [selected]))
       error = ''
@@ -802,6 +871,24 @@
         </button>
       </div>
       <h2 class="title" title={cwd ?? ''}>{title}</h2>
+      {#if embedded}
+        <input type="file" hidden bind:this={panelFilePicker} onchange={uploadFromPicker} />
+      {/if}
+      {#if panelDownload}
+        <span role="status">{t.transfers.downloading(panelDownload.name)}</span>
+      {/if}
+      {#if panelUpload}
+        {@const upload = panelUpload}
+        <progress aria-label={t.files.upload} value={upload.accepted} max={upload.file.size || 1}
+        ></progress>
+        <button
+          class="tool"
+          aria-label={t.transfers.cancel(upload.file.name)}
+          onclick={() => upload.controller.abort()}
+        >
+          <Icon name="close" size={15} />
+        </button>
+      {/if}
       <button
         class="tool"
         aria-label={t.files.upload}
@@ -809,7 +896,7 @@
           t.files.uploadFolder,
           'files.uploadFolder',
         )}"
-        disabled={!canTransfer}
+        disabled={!canUpload}
         onclick={(e) => void pickAndUpload(e.altKey)}
       >
         <Icon name="upload" size={15} strokeWidth={2.2} />
@@ -818,7 +905,7 @@
         class="tool"
         aria-label={t.files.download}
         title={titled(t.files.download, 'files.download')}
-        disabled={!canTransfer || selected === null}
+        disabled={!canDownload}
         onclick={() => void download()}
       >
         <Icon name="download" size={15} strokeWidth={2.2} />

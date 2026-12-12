@@ -85,6 +85,8 @@ func bindHost(p *panel, source conn.TransportSource, mount func(*panel, conn.Tra
 	}
 	if p.module == "files" {
 		p.media = media.New(source, &lock.Service{}, slog.Default())
+		mountDownload(p, source)
+		mountUpload(p, source)
 	}
 	mountHostBindings(p, source)
 }

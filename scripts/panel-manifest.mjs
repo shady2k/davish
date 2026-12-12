@@ -28,7 +28,7 @@ const REPOSITORY = 'shady2k/davish'
 const REPOSITORY_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 
 // The wire identifier is the binary's own constant, read from the Go source the
-// build compiles: `davish-panel-v3` and `davish-panel-v4` mean different
+// build compiles: `davish-panel-v4` and `davish-panel-v5` mean different
 // contracts, and a manifest that names one while the binary speaks the other is
 // the one mistake the pair check cannot catch — nocx refuses it correctly, and
 // the person who pressed "Download" gets a panel that never opens. Repeating the
