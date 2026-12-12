@@ -64,7 +64,7 @@ func decodeShellWord(word string) (string, bool) {
 
 type commandResult struct {
 	Op     string  `json:"op"`
-	Exit   int     `json:"exit"`
+	Exit   uint8   `json:"exit"`
 	Stdout []byte  `json:"stdout"`
 	Stderr []byte  `json:"stderr"`
 	Error  Failure `json:"error"`
@@ -81,8 +81,7 @@ func (b *Bridge) execCommand(ctx context.Context, line string, stdin []byte) (co
 		return commandResult{}, err
 	}
 	var reply commandResult
-	if json.Unmarshal(raw, &reply) != nil || reply.Op != "exec" ||
-		reply.Exit < 0 || reply.Exit > 255 {
+	if json.Unmarshal(raw, &reply) != nil || reply.Op != "exec" {
 		return commandResult{}, errors.New("invalid reply from the panel command service")
 	}
 	if reply.Error != "" {
@@ -112,12 +111,12 @@ func (b *Bridge) SSH(ctx context.Context, report func(error)) (*ssh.Client, erro
 	_ = client.SetDeadline(time.Now().Add(wireTimeout))
 	go func() {
 		defer stop()
-		defer server.Close()
+		defer func() { _ = server.Close() }()
 		conn, channels, requests, err := ssh.NewServerConn(bufferSSH(server), serverConfig)
 		if err != nil {
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		go ssh.DiscardRequests(requests)
 		for incoming := range channels {
 			if incoming.ChannelType() != "session" {
@@ -177,7 +176,7 @@ func (c *sshPipe) Close() error {
 }
 
 func (c *sshPipe) flush() {
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	for {
 		select {
 		case <-c.done:
@@ -191,7 +190,7 @@ func (c *sshPipe) flush() {
 }
 
 func (b *Bridge) serveCommand(ctx context.Context, ch ssh.Channel, requests <-chan *ssh.Request, report func(error)) {
-	defer ch.Close()
+	defer func() { _ = ch.Close() }()
 	for req := range requests {
 		var payload struct{ Line string }
 		if req.Type != "exec" || ssh.Unmarshal(req.Payload, &payload) != nil {

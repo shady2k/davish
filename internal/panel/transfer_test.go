@@ -18,7 +18,7 @@ func TestTransfersUseWireV5(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			client, server := net.Pipe()
-			defer server.Close()
+			defer func() { _ = server.Close() }()
 			requests := make(chan bridgeRequest, 5)
 			ticket := strings.Repeat("ab", 32)
 			go func() {
@@ -73,7 +73,7 @@ func TestTransfersUseWireV5(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer bridge.Close()
+			defer func() { _ = bridge.Close() }()
 			if scenario == "download" {
 				got, err := bridge.FilesDownload(ctx, "/example")
 				if got != ticket || err != nil {

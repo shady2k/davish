@@ -30,7 +30,7 @@ func newSFTP(ctx context.Context, bridge *Bridge, home string) (*sftp.Client, er
 	}, sftp.WithStartDirectory(home))
 	go func() {
 		defer stop()
-		defer remote.Close()
+		defer func() { _ = remote.Close() }()
 		_ = server.Serve()
 	}()
 	client, err := sftp.NewClientPipe(local, local)

@@ -120,12 +120,13 @@ func authenticate(ctx context.Context, conn net.Conn, token string) (*Bridge, er
 // HostKind is the launcher-authenticated host kind, either ssh or local.
 func (b *Bridge) HostKind() string { return b.kind }
 
+// Close ends the authenticated connection.
 func (b *Bridge) Close() error { return b.conn.Close() }
 
 func (b *Bridge) receive(scan *bufio.Scanner, stop func() bool) {
 	defer close(b.done)
 	defer stop()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	for scan.Scan() {
 		frame := scan.Bytes()
 		var head struct {

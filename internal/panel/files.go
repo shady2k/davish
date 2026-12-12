@@ -180,6 +180,7 @@ type FileListEntry struct {
 	TargetIsDir bool   `json:"targetIsDir"`
 }
 
+// FilesHome returns the current home directory of the bound host.
 func (b *Bridge) FilesHome(ctx context.Context) (string, error) {
 	home, err := fileCall[string](ctx, b, "file.home", struct{}{})
 	if err == nil {
@@ -188,6 +189,7 @@ func (b *Bridge) FilesHome(ctx context.Context) (string, error) {
 	return home, err
 }
 
+// FilesList returns the entries of a directory on the bound host.
 func (b *Bridge) FilesList(ctx context.Context, name string) ([]FileListEntry, error) {
 	if err := checkPath(name); err != nil {
 		return nil, err
@@ -195,6 +197,7 @@ func (b *Bridge) FilesList(ctx context.Context, name string) ([]FileListEntry, e
 	return fileCall[[]FileListEntry](ctx, b, "file.list", filePath{name})
 }
 
+// FilesStat returns the metadata of a path on the bound host.
 func (b *Bridge) FilesStat(ctx context.Context, name string) (FileMetadata, error) {
 	return b.fileStat(ctx, "file.stat", name)
 }
@@ -206,6 +209,7 @@ func (b *Bridge) fileStat(ctx context.Context, op, name string) (FileMetadata, e
 	return fileCall[FileMetadata](ctx, b, op, filePath{name})
 }
 
+// FilesAccess reports whether the bound host can replace the named file.
 func (b *Bridge) FilesAccess(ctx context.Context, name string) (bool, error) {
 	if err := checkPath(name); err != nil {
 		return false, err

@@ -78,7 +78,7 @@ func TestSSHCloseCancelsRunningCommand(t *testing.T) {
 	if err := session.Start(audit.RemoteLine("systemctl status worker.service")); err != nil {
 		t.Fatal(err)
 	}
-	req := nextBridgeRequest(t, ctx, requests)
+	req := nextBridgeRequest(ctx, t, requests)
 	line, _ := req.Args.(map[string]any)["line"].(string)
 	if req.Op != "exec" || line != "systemctl status worker.service" {
 		t.Fatalf("exec = %+v", req)
@@ -86,7 +86,7 @@ func TestSSHCloseCancelsRunningCommand(t *testing.T) {
 	if err := session.Close(); err != nil {
 		t.Fatal(err)
 	}
-	got := nextBridgeRequest(t, ctx, requests)
+	got := nextBridgeRequest(ctx, t, requests)
 	if got.Op != "exec.cancel" || got.ID != req.ID {
 		t.Fatalf("cancel = %+v, original ID = %d", got, req.ID)
 	}
@@ -100,7 +100,7 @@ func TestSSHCloseCancelsRunningCommand(t *testing.T) {
 	}
 }
 
-func nextBridgeRequest(t *testing.T, ctx context.Context, requests <-chan bridgeRequest) bridgeRequest {
+func nextBridgeRequest(ctx context.Context, t *testing.T, requests <-chan bridgeRequest) bridgeRequest {
 	t.Helper()
 	select {
 	case req := <-requests:
