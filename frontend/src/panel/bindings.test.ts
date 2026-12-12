@@ -1,0 +1,72 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { installBindings } from './bindings'
+import { EventsOn } from './runtime'
+import { toUserError } from './errors'
+
+function setup(event: string, value: (args: string[]) => object) {
+  const win = {} as {
+    go: {
+      app: {
+        App: {
+          LogsStart: (id: string, source: object) => Promise<unknown>
+          MonitorWatch: (id: string) => Promise<unknown>
+        }
+      }
+    }
+  }
+  vi.stubGlobal('window', win)
+  vi.stubGlobal('fetch', (_url: string, opts: RequestInit) => {
+    const args = JSON.parse(String(opts.body)) as string[]
+    return Promise.resolve(new Response(JSON.stringify({ event, value: value(args) }) + '\n'))
+  })
+  installBindings({
+    host: 'host',
+    module: 'test',
+    parentOrigin: 'https://localhost',
+    theme: 'dark',
+    hostKind: 'ssh',
+    serverID: 'panel',
+  })
+  return win.go.app.App
+}
+
+function nextEvent(name: string) {
+  return new Promise<unknown>((resolve) => {
+    const off = EventsOn(name, (event) => {
+      off()
+      resolve(event)
+    })
+  })
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+it.each(['disconnected', 'policy_denied'])('delivers a Logs end event for %s', async (code) => {
+  const app = setup('logs:end', ([streamID]) => ({ streamID, error: { code, message: code } }))
+  const ended = nextEvent('logs:end')
+  const started = (await app.LogsStart('panel', { kind: 'journal', target: 'test.service' })) as {
+    streamID: string
+  }
+  const event = (await ended) as { streamID: string; error: { code: string } }
+  expect(event.streamID).toBe(started.streamID)
+  if (code === 'disconnected') {
+    expect(event.error.code).toBe('CONN_NOT_CONNECTED')
+  } else {
+    expect(toUserError(event.error).message).toContain('nocx blocked this action')
+  }
+})
+
+it('makes a remote Monitor refusal visible through the panel notice', async () => {
+  const app = setup('sysmon:status', ([serverID]) => ({
+    serverID,
+    state: 'error',
+    os: 'linux',
+    failure: { code: 'helper_unavailable', message: 'helper_unavailable' },
+  }))
+  const notice = nextEvent('panel:notice')
+  const status = nextEvent('sysmon:status')
+  await app.MonitorWatch('panel')
+  const message = 'The nocx helper is unavailable on this host.'
+  expect(await notice).toBe(message)
+  expect(await status).toEqual({ serverID: 'panel', state: 'error', os: 'linux', message })
+})
