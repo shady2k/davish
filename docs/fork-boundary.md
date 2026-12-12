@@ -10,13 +10,13 @@ tree does.
 [`.github/fork-upstream.txt`](../.github/fork-upstream.txt):
 
 ```sh
-git diff --name-only --no-renames <pinned-sha> HEAD
+git diff --name-status -C -M <pinned-sha> HEAD
 ```
 
 Every path that comes back must match a glob in
-[`fork-allowlist.txt`](../fork-allowlist.txt) or be an entry in
-[`fork-baseline.txt`](../fork-baseline.txt). Anything else fails the push and
-fails CI.
+[`fork-allowlist.txt`](../fork-allowlist.txt) or have its exact content in
+[`fork-baseline.txt`](../fork-baseline.txt). Anything else fails the push, and
+fails CI once the job below is in the workflow.
 
 The delta is read with `git diff --name-status`, so a rename or a copy names both
 of its paths and both are checked: an upstream file cannot leave the boundary by
@@ -50,15 +50,21 @@ scripts/fork-gate.sh --report   # print the classification, always exit 0
 make hooks                      # once per checkout: git config core.hooksPath .githooks
 ```
 
-`make hooks` is what puts the check in front of a push, and CI runs the same
-script through `make check` (`fork-check`). Both read the script, the allowlist
-and the pin from `origin/main` (`--trusted-base`), so a pull request cannot widen
-the boundary it has to pass; only the change that first lands them runs the copy
-in its own tree.
+`make hooks` puts the check in front of a push, and `make fork-check` runs it by
+hand (`make check` includes it locally). **The repository's CI does not run it
+yet**: the `check` job calls `go vet`, `go test` and `npm run …` directly rather
+than `make check`, so the gate needs a job of its own in
+`.github/workflows/ci.yml` — the one change in this mechanism that only a token
+allowed to edit workflows can land. The GitHub App the automation uses is
+refused there; the maintainer's token is not. Until that job is applied, a pull
+request is held by the pre-push hook and by review, not by CI.
 
-The dedicated `fork-boundary` job that fails in seconds, instead of after the Go
-build, needs a token allowed to edit `.github/workflows/`. The maintainer holds
-one; the GitHub App the automation uses does not.
+With `--trusted-base origin/main` — what the CI job and the hook pass — the rules
+come from `origin/main` and the tree cannot argue with them: the script
+re-executes the trusted copy, the tree's `scripts/fork-gate.sh`,
+`fork-allowlist.txt` and `.github/fork-upstream.txt` must be byte-identical to
+the trusted ones, and `fork-baseline.txt` may only drop lines. An emptied hook,
+an edited allowlist and a rewritten baseline are all refused.
 
 The first run fetches the pinned upstream tag from GitHub (a shallow fetch of one
 commit). A moved tag is not a new release: the gate refuses it and asks a human to
@@ -74,15 +80,21 @@ content the path was frozen at:
 <blob sha at HEAD><TAB><path>
 ```
 
-Three rules keep it a ratchet rather than an exemption:
+A line is frozen whole — its path and the content it names — and four rules keep
+the file a ratchet rather than an exemption:
 
 - A frozen path whose content no longer matches its line is refused. Bring the
   behaviour into `internal/conn`/`internal/panel` and let the file return to its
   upstream content.
 - A path that no longer differs from upstream is refused as stale, and its line
-  must be deleted. The list only shrinks.
-- A pull request cannot add a line that `origin/main` does not already carry.
+  must be dropped. The list only shrinks.
+- A line is dropped only when its file is back to the upstream content; dropping
+  it while the file still differs is refused, because the line is what keeps the
+  file frozen.
+- A line cannot be added, and its content cannot be edited: with a trusted base,
+  every line must appear in `origin/main`'s copy exactly. New behaviour goes into
+  the extension point, and unfreezing a file means moving the behaviour there,
+  never rewriting the record.
 
-A deliberate change to a frozen file updates that line's blob in the same commit,
-so the diff shows the decision. There is no way to add a new path to the baseline:
-new behaviour goes into the extension point.
+The list is regenerated on `main` with `--write-baseline`, never inside a branch
+that the gate checks.

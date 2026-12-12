@@ -7,23 +7,26 @@
 # thing that says whether a tree does. It compares the tree it is run in against
 # the pinned upstream release in .github/fork-upstream.txt:
 #
-#     git diff --name-status <pinned-sha> HEAD
+#     git diff --name-status -C -M <pinned-sha> HEAD
 #
-# Every path that comes back must match one glob in fork-allowlist.txt, or be an
-# entry in fork-baseline.txt. Anything else is a boundary violation, and the run
-# fails with the fix, not just the complaint.
+# Every path that comes back must match one glob in fork-allowlist.txt, or have
+# its exact content in fork-baseline.txt. Anything else is a boundary violation,
+# and the run fails with the fix, not just the complaint. A rename or a copy
+# names both of its paths, so an upstream file cannot leave the boundary by
+# being moved and upstream code cannot enter it by being copied in; a deletion
+# is checked like any other change.
 #
-# fork-baseline.txt holds the drift that predates the gate: upstream modules the
-# fork's transport work rewired. Each line records the content that was frozen,
-# so the file cannot quietly change again, and a line whose path no longer
-# differs from upstream is refused as stale — the list only shrinks. With
-# --trusted-base, the script, the allowlist and the pin come from that ref (CI
-# passes origin/main), and the baseline may not grow past it.
+# With --trusted-base <ref> (CI passes origin/main) the rules are read from that
+# ref, not from the tree being checked: the script re-executes the trusted copy,
+# the tree's script, allowlist and pin must be byte-identical to the trusted
+# ones, and fork-baseline.txt may only drop lines for files that returned to
+# upstream — it cannot add a path or edit a line. A branch therefore cannot
+# weaken, empty or widen the check it has to pass.
 #
 # Usage:
 #   scripts/fork-gate.sh                    check HEAD against the pin
 #   scripts/fork-gate.sh --report           print the classification, exit 0
-#   scripts/fork-gate.sh --trusted-base R   read the rules from git ref R
+#   scripts/fork-gate.sh --trusted-base R   take the rules from git ref R
 #   scripts/fork-gate.sh --write-baseline   rewrite fork-baseline.txt from HEAD
 #
 # Exit codes: 0 the tree is inside the boundary, 1 a violation, 2 bad usage.
@@ -50,7 +53,7 @@ die() {
 }
 
 usage() {
-	awk 'NR > 2 && /^#!/ { exit } NR > 2 { sub(/^# ?/, ""); print }' "$0" | awk 'NR == 1 { next } /^$/{ if (seen) exit; next } { seen = 1; print }'
+	sed -n '3,45p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -113,30 +116,52 @@ command -v git >/dev/null || die "git is not on PATH"
 
 git_at() { git -C "$root" "$@"; }
 
+tab=$(printf '\t')
+
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/fork-gate.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
-# The rules live in files. With --trusted-base they are materialised from that
-# ref, so a tree being checked cannot weaken the check it has to pass.
-materialise() {
-	# materialise <ref> <path> <destination>
-	git_at show "$1:$2" >"$3" 2>/dev/null
-}
+# The gate's own files. Under --trusted-base they must be the trusted ones: a
+# pull request may not weaken the check it has to pass, and emptying the script
+# is the crudest way to weaken it.
+gate_files="scripts/fork-gate.sh fork-allowlist.txt .github/fork-upstream.txt"
 
-trusted_files=0
+trusted_active=0
 if [ -n "$trusted_base" ]; then
-	git_at fetch --no-tags --depth=1 origin "+refs/heads/main:refs/remotes/origin/main" >/dev/null 2>&1 || true
-	git_at rev-parse --verify --quiet "$trusted_base" >/dev/null ||
+	if [ "$write_baseline" = 1 ]; then
+		die "--write-baseline regenerates the list on main; run it there without --trusted-base"
+	fi
+	if ! git_at rev-parse --verify --quiet "$trusted_base" >/dev/null; then
+		git_at fetch --no-tags --depth=1 origin "+refs/heads/main:refs/remotes/origin/main" >/dev/null 2>&1 || true
+	fi
+	if ! git_at rev-parse --verify --quiet "$trusted_base" >/dev/null; then
 		die "the trusted base $trusted_base is not in this repository"
+	fi
 	mkdir -p "$tmp/trusted"
-	if materialise "$trusted_base" scripts/fork-gate.sh "$tmp/trusted/fork-gate.sh" &&
-		materialise "$trusted_base" fork-allowlist.txt "$tmp/trusted/fork-allowlist.txt" &&
-		materialise "$trusted_base" .github/fork-upstream.txt "$tmp/trusted/fork-upstream.txt"; then
-		trusted_files=1
+	trusted_ok=1
+	for f in $gate_files; do
+		git_at show "$trusted_base:$f" >"$tmp/trusted/$(basename "$f")" 2>/dev/null || trusted_ok=0
+	done
+	if [ "$trusted_ok" = 1 ]; then
+		trusted_active=1
 		allowlist=$tmp/trusted/fork-allowlist.txt
 		upstream_file=$tmp/trusted/fork-upstream.txt
-		if materialise "$trusted_base" fork-baseline.txt "$tmp/trusted/fork-baseline.txt"; then
+		if git_at show "$trusted_base:fork-baseline.txt" >"$tmp/trusted/fork-baseline.txt" 2>/dev/null; then
 			baseline_base=$tmp/trusted/fork-baseline.txt
+		fi
+		if [ "${FORK_GATE_TRUSTED:-0}" != 1 ]; then
+			# Run the trusted logic, not the tree's. The copy lives in the git
+			# directory, outside the working tree a pull request can change.
+			common=$(git_at rev-parse --git-common-dir)
+			case $common in /*) ;; *) common=$root/$common ;; esac
+			trusted_copy=$common/fork-gate-trusted.sh
+			cp "$tmp/trusted/fork-gate.sh" "$trusted_copy"
+			chmod +x "$trusted_copy"
+			rm -rf "$tmp"
+			set -- --root "$root" --trusted-base "$trusted_base"
+			if [ "$report" = 1 ]; then set -- "$@" --report; fi
+			if [ "$may_fetch" = 0 ]; then set -- "$@" --no-fetch; fi
+			FORK_GATE_TRUSTED=1 exec sh "$trusted_copy" "$@"
 		fi
 	else
 		printf 'fork-gate: %s does not carry the gate yet; checking with this tree\x27s own rules\n' "$trusted_base"
@@ -178,6 +203,20 @@ if ! git_at cat-file -e "${sha}^{commit}" 2>/dev/null; then
 	fi
 fi
 
+# The trusted copy is the trusted one; the tree's copies must match it.
+: >"$tmp/violations"
+gate_changed=0
+if [ "$trusted_active" = 1 ]; then
+	for f in $gate_files; do
+		want=$(git_at rev-parse --verify --quiet "$trusted_base:$f" 2>/dev/null || true)
+		have=$(git_at rev-parse --verify --quiet "HEAD:$f" 2>/dev/null || true)
+		if [ "$want" != "$have" ]; then
+			printf 'gate:%s\n' "$f" >>"$tmp/violations"
+			gate_changed=$((gate_changed + 1))
+		fi
+	done
+fi
+
 # The content a path has at HEAD: a blob sha, or "-" for a path HEAD deletes.
 blob_at_head() {
 	blob=$(git_at rev-parse --verify --quiet "HEAD:$1" 2>/dev/null || true)
@@ -194,12 +233,18 @@ matches_allowlist() {
 	return 1
 }
 
-tab=$(printf '\t')
+# Frozen content, per path. With a trusted base the frozen set is the trusted
+# one: the tree may drop a line whose file returned to upstream, and may add or
+# edit nothing.
+frozen_source=$baseline
+if [ -n "$baseline_base" ]; then frozen_source=$baseline_base; fi
+frozen_of() {
+	[ -f "$frozen_source" ] || return 0
+	awk -F '\t' -v path="$1" '$0 !~ /^#/ && $2 == path { print $1; exit }' "$frozen_source"
+}
 
 # The status form, not the name-only form: a rename or a copy names two paths,
-# and both are checked. Upstream code may not leave the boundary by moving, and
-# may not enter the extension point by being copied into it. A deletion is one
-# path and is checked like any other.
+# and both are checked.
 git_at diff --name-status -C -M "$sha" HEAD >"$tmp/status"
 : >"$tmp/entries"
 : >"$tmp/changed"
@@ -223,7 +268,6 @@ total=$(wc -l <"$tmp/changed" | tr -d ' ')
 
 : >"$tmp/allowed"
 : >"$tmp/legacy"
-: >"$tmp/violations"
 : >"$tmp/frozen-order"
 if [ -f "$baseline" ]; then
 	while IFS= read -r line; do
@@ -248,10 +292,7 @@ while IFS="$tab" read -r kind path; do
 		printf '%s\n' "$path" >>"$tmp/allowed"
 		continue
 	fi
-	recorded=""
-	if [ -f "$baseline" ]; then
-		recorded=$(awk -F '\t' -v path="$path" '$0 !~ /^#/ && $2 == path { print $1; exit }' "$baseline")
-	fi
+	recorded=$(frozen_of "$path")
 	if [ -n "$recorded" ]; then
 		blob=$(blob_at_head "$path")
 		if [ "$blob" = "$recorded" ]; then
@@ -264,19 +305,41 @@ while IFS="$tab" read -r kind path; do
 	printf 'outside:%s\t%s\n' "$path" "$move" >>"$tmp/violations"
 done <"$tmp/entries"
 
-stale_count=0
-grew_count=0
+# The tree's baseline may only shrink, and only where the file returned to
+# upstream. A line is frozen whole: its path and the content it names.
+grew=0
+dropped=0
+stale=0
+if [ -f "$baseline" ] && [ -n "$baseline_base" ] && [ -f "$baseline_base" ]; then
+	while IFS= read -r line; do
+		case $line in '' | '#'*) continue ;; esac
+		path=${line#*"$tab"}
+		if grep -q -x -F -e "$line" "$baseline_base"; then
+			continue
+		fi
+		printf 'grew:%s\n' "$path" >>"$tmp/violations"
+		grew=$((grew + 1))
+	done <"$baseline"
+	while IFS= read -r line; do
+		case $line in '' | '#'*) continue ;; esac
+		path=${line#*"$tab"}
+		if grep -q -x -F -e "$line" "$baseline"; then continue; fi
+		grep -q -x -F -e "$path" "$tmp/changed" || continue
+		printf 'dropped:%s\n' "$path" >>"$tmp/violations"
+		dropped=$((dropped + 1))
+	done <"$baseline_base"
+fi
 if [ -f "$baseline" ]; then
 	while IFS= read -r path; do
 		[ -n "$path" ] || continue
-		grep -q -x -F -e "$path" "$tmp/changed" && continue
+		if grep -q -x -F -e "$path" "$tmp/changed"; then continue; fi
+		# An entry the trusted base does not carry is reported as growth above,
+		# not as a spent line.
 		if [ -f "$baseline_base" ] && ! grep -q -x -F -e "$path" "$baseline_base"; then
-			printf 'grew:%s\n' "$path" >>"$tmp/violations"
-			grew_count=$((grew_count + 1))
 			continue
 		fi
 		printf 'stale:%s\n' "$path" >>"$tmp/violations"
-		stale_count=$((stale_count + 1))
+		stale=$((stale + 1))
 	done <"$tmp/frozen-order"
 fi
 
@@ -288,14 +351,13 @@ if [ "$write_baseline" = 1 ]; then
 		printf '# Every line is <blob sha at HEAD><TAB><path> for a path that differs from\n'
 		printf '# upstream %s and is not part of the extension point. These are upstream\n' "$tag"
 		printf '# modules the panel'"'"'s transport work rewired before this gate existed.\n'
-		printf '# The list only shrinks: a path that no longer differs from upstream is\n'
-		printf '# refused as stale, and a frozen path whose content changed is refused\n'
-		printf '# until its work moves into internal/conn or internal/panel. Regenerate\n'
-		printf '# with scripts/fork-gate.sh --write-baseline; the commit that does it says\n'
-		printf '# why.\n'
+		printf '# A line is frozen whole: a path cannot be added and its content cannot be\n'
+		printf '# edited. Only removing a line is possible, and only when the file has\n'
+		printf '# returned to its upstream content. Regenerate\n'
+		printf '# with scripts/fork-gate.sh --write-baseline on main; the commit says why.\n'
 		while IFS= read -r path; do
 			[ -n "$path" ] || continue
-			matches_allowlist "$path" && continue
+			if matches_allowlist "$path"; then continue; fi
 			printf '%s\t%s\n' "$(blob_at_head "$path")" "$path"
 		done <"$tmp/changed"
 	} >"$out"
@@ -310,11 +372,11 @@ outside=$(grep -c '^outside:' "$tmp/violations" 2>/dev/null || true)
 frozen=$(grep -c '^frozen:' "$tmp/violations" 2>/dev/null || true)
 outside=${outside:-0}
 frozen=${frozen:-0}
-violations=$((outside + frozen))
+violations=$((outside + frozen + gate_changed))
 
 summary() {
 	printf 'fork-gate: upstream %s (%.12s) .. HEAD: %s path(s) differ\n' "$tag" "$sha" "$total"
-	printf '  %s in the extension point, %s frozen legacy, %s outside the boundary\n' \
+	printf '  %s in the extension point, %s frozen legacy, %s boundary violation(s)\n' \
 		"$allowed_count" "$legacy_count" "$violations"
 }
 
@@ -324,12 +386,26 @@ if [ "$report" = 1 ]; then
 	sed -n 's/^outside://p' "$tmp/violations" | cut -f1
 	printf '\nFrozen legacy paths:\n'
 	cat "$tmp/frozen-order"
-	printf '\nStale or growing baseline entries:\n'
-	sed -n 's/^stale://p;s/^grew://p' "$tmp/violations" | cut -f1
+	printf '\nViolations against the trusted rules:\n'
+	sed -n 's/^gate:/gate file changed: /p;s/^frozen:/frozen content changed: /p' \
+		"$tmp/violations" | cut -f1
+	sed -n 's/^grew:/baseline line not in the trusted list: /p;s/^dropped:/baseline line removed while the file still differs: /p;s/^stale:/spent baseline line: /p' \
+		"$tmp/violations"
 	exit 0
 fi
 
 fail=0
+if [ "$gate_changed" -gt 0 ]; then
+	fail=1
+	printf 'fork-gate: %s gate file(s) that differ from the trusted base\n\n' "$gate_changed"
+	sed -n 's/^gate://p' "$tmp/violations" | while IFS= read -r path; do
+		printf '  %s\n' "$path"
+		printf '    The gate is defined on origin/main, and a branch may not edit the check it\n'
+		printf '    has to pass. Land the change on main first (the file is under CODEOWNERS),\n'
+		printf '    then rebase this branch: the trusted copy is what runs.\n\n'
+	done
+fi
+
 if [ "$outside" -gt 0 ]; then
 	fail=1
 	printf 'fork-gate: %s path(s) outside the fork boundary\n\n' "$outside"
@@ -357,7 +433,7 @@ if [ "$outside" -gt 0 ]; then
 		printf '    transport with the operation, or bind the applet to it — rather than editing\n'
 		printf '    an upstream module, which every upstream release will fight. If the pilot\n'
 		printf '    really needs this path, that is a scope decision: fork-allowlist.txt is under\n'
-		printf '    CODEOWNERS and CI reads it from origin/main.\n\n'
+		printf '    CODEOWNERS and the change lands on main, not in this branch.\n\n'
 	done
 fi
 
@@ -379,30 +455,38 @@ if [ "$frozen" -gt 0 ]; then
 		printf '    It was frozen at a content that predates this gate, and it must not grow:\n'
 		printf '    move the behaviour into internal/conn (a transport capability) or\n'
 		printf '    internal/panel (an applet binding), let the file return to its upstream\n'
-		printf '    content, and delete its baseline line. A deliberate unfreeze updates the\n'
-		printf '    line'"'"'s blob in the same commit, so the diff shows the decision.\n\n'
+		printf '    content, and drop its baseline line in the same commit.\n\n'
 	done
 fi
 
-if [ "$stale_count" -gt 0 ]; then
+if [ "$grew" -gt 0 ]; then
 	fail=1
-	printf 'fork-gate: %s stale baseline entr(ies)\n\n' "$stale_count"
-	sed -n 's/^stale://p' "$tmp/violations" | while IFS= read -r path; do
-		printf '  %s\n' "$path"
-		printf '    It no longer differs from upstream %s, so its line in fork-baseline.txt is\n' "$tag"
-		printf '    spent. Delete it: the list only shrinks, and a leftover line would hide the\n'
-		printf '    next change to that path.\n\n'
-	done
-fi
-
-if [ "$grew_count" -gt 0 ]; then
-	fail=1
-	printf 'fork-gate: %s baseline entr(ies) that the trusted base does not carry\n\n' "$grew_count"
+	printf 'fork-gate: %s baseline line(s) the trusted base does not carry\n\n' "$grew"
 	sed -n 's/^grew://p' "$tmp/violations" | while IFS= read -r path; do
 		printf '  %s\n' "$path"
-		printf '    fork-baseline.txt records drift, it does not create it: a path is added to\n'
-		printf '    it only by the commit on main that made the path drift in the first place.\n'
-		printf '    Put the behaviour in the extension point instead.\n\n'
+		printf '    fork-baseline.txt records drift, it does not create it, and a line is frozen\n'
+		printf '    whole: a path cannot be added to it and a line'"'"'s content cannot be edited.\n'
+		printf '    Unfreezing a file means moving its behaviour into the extension point and\n'
+		printf '    letting the file return to upstream — not rewriting the record.\n\n'
+	done
+fi
+
+if [ "$dropped" -gt 0 ]; then
+	fail=1
+	printf 'fork-gate: %s baseline line(s) removed while the file still differs\n\n' "$dropped"
+	sed -n 's/^dropped://p' "$tmp/violations" | while IFS= read -r path; do
+		printf '  %s\n' "$path"
+		printf '    A line may be dropped only when its file is back to the upstream content;\n'
+		printf '    until then it is what keeps the frozen file frozen.\n\n'
+	done
+fi
+
+if [ "$stale" -gt 0 ]; then
+	fail=1
+	printf 'fork-gate: %s spent baseline line(s)\n\n' "$stale"
+	sed -n 's/^stale://p' "$tmp/violations" | while IFS= read -r path; do
+		printf '  %s\n' "$path"
+		printf '    It no longer differs from upstream %s. Drop its line: the list only shrinks.\n\n' "$tag"
 	done
 fi
 

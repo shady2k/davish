@@ -8,4 +8,11 @@
 set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
+
+# The rules come from the base branch, not from the branch being pushed: a
+# branch cannot weaken the check it has to pass. Without a fetched base (a fresh
+# clone that never pulled) the tree's own rules are the only ones there are.
+if git rev-parse --verify --quiet origin/main >/dev/null; then
+	exec "$root/scripts/fork-gate.sh" --root "$root" --trusted-base origin/main
+fi
 exec "$root/scripts/fork-gate.sh" --root "$root"
