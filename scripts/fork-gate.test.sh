@@ -219,6 +219,42 @@ commit_all "$dir" "add the extension point"
 ci_run "$dir" trusted
 check "j. only new allowlisted files" 0 "all in the extension point"
 
+# (j1) the one upstream modification the boundary admits: the pinned dependency
+# files. The fork ships github.com/pkg/sftp past the version upstream pins, so
+# go.mod changes and go.sum follows it.
+new_fixture
+install_gate "$dir"
+printf '\n// a pinned dependency\n' >>"$dir/go.mod"
+commit_all "$dir" "pin a dependency"
+ci_run "$dir" trusted
+check "j1. modifies go.mod" 0 "the only upstream paths a change may modify are go.mod go.sum (1 modified here)"
+
+# (j2) go.sum on its own is the same exception.
+new_fixture
+install_gate "$dir"
+printf '\n# a pinned checksum\n' >>"$dir/go.sum"
+commit_all "$dir" "pin a checksum"
+ci_run "$dir" trusted
+check "j2. modifies go.sum" 0 "the only upstream paths a change may modify are go.mod go.sum (1 modified here)"
+
+# (j3) the exception is exactly two paths, not a category: a pinned dependency
+# does not license an edit to any other upstream file.
+new_fixture
+install_gate "$dir"
+printf '\n// a pinned dependency\n' >>"$dir/go.mod"
+printf '\n// the fork decided to change an upstream module after all\n' >>"$dir/internal/app/app.go"
+commit_all "$dir" "pin a dependency and edit an upstream module"
+ci_run "$dir" trusted
+check "j3. a pin does not license another edit" 1 "internal/app/app.go is modified"
+
+# (j4) a different upstream file on its own is still refused.
+new_fixture
+install_gate "$dir"
+printf '\n<!-- the fork decided to edit the README -->\n' >>"$dir/README.md"
+commit_all "$dir" "edit an upstream file that is not pinned"
+ci_run "$dir" trusted
+check "j4. edits an unlisted upstream file" 1 "README.md is modified"
+
 # (k) the trusted base refuses a branch that edits its own gate. The tree's own
 # rules already refuse it as a modification of an allowlisted file; the trusted
 # base refuses it whatever the copy in the tree says.
@@ -286,6 +322,18 @@ git -C "$dir" rm -q .github/fork-upstream.txt
 commit_all "$dir" "drop the pin"
 ci_run "$dir" ""
 check "l6. the pin is missing" 2 "the upstream pin is missing"
+
+# (l7) the bootstrap is the gate's own commit and nothing else, so the pin
+# exception does not stretch to it: a tree that introduces the gate and edits
+# go.mod in the same commit is a second commit's work wearing the bootstrap's
+# name.
+new_fixture
+git -C "$dir" update-ref refs/heads/pin "$pin_sha"
+install_gate "$dir"
+printf '\n// a dependency the gate is not allowed to bring\n' >>"$dir/go.mod"
+commit_all "$dir" "introduce the gate and pin a dependency"
+local_run "$dir" pin
+check "l7. the bootstrap does not pin dependencies" 1 "go.mod is modified"
 
 # (m) the workflow is behind the gate too, when the branch carries it.
 if [ -f "$workflow_file" ]; then

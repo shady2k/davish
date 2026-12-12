@@ -13,6 +13,14 @@
 # with the path and what to do about it. A second pass runs git's rename and copy
 # detection and refuses any R or C record that comes back.
 #
+# There is exactly one exception, and it is a closed list written in this script
+# and nowhere else: go.mod and go.sum may be MODIFIED, because the fork has to
+# pin a dependency upstream still ships at an older, vulnerable version. The gate
+# prints the list on every run, and a modification to any other upstream path
+# still fails — the exception is two paths, not a category. The list is part of
+# the script, so widening it is a change to the gate, which the trusted base
+# refuses from a branch.
+#
 # The pin is a commit, never a tag. A tag can move, and a boundary is only
 # meaningful against the exact release tree it was drawn on.
 #
@@ -27,9 +35,10 @@
 #
 # WHAT THIS DOES NOT PROVE. Rename and copy detection (git diff -M -C
 # --find-copies-harder) compares file contents heuristically and reports what it
-# recognises. So this gate proves that no upstream file is modified, deleted,
-# renamed or type-changed, and that no upstream module was copied into the
-# extension point in full. It does NOT prove that no fragment of upstream code
+# recognises. So this gate proves that no upstream file is modified (except the
+# pinned dependency files above), deleted, renamed or type-changed, and that no
+# upstream module was copied into the extension point in full. It does NOT prove
+# that no fragment of upstream code
 # was pasted into a new file: the first forty lines of internal/app/app.go in a
 # new file under internal/panel is an A, and the gate admits it if the path is
 # allowlisted. The "not even fragments" half of the invariant rests on the
@@ -84,6 +93,11 @@ test_path=scripts/fork-gate.test.sh
 # else: it is the commit that introduces the gate, not a second commit that uses
 # one.
 gate_files="$pin_path $allowlist_path $gate_path $test_path $workflow_path"
+
+# The only upstream paths a change may modify. Written here rather than in the
+# allowlist because the allowlist admits new paths and this is the opposite kind
+# of exception, and kept to exactly two because a category here would grow.
+pinned_paths="go.mod go.sum"
 
 trusted_base=""
 may_fetch=1
@@ -308,6 +322,13 @@ is_gate_file() {
 	return 1
 }
 
+is_pinned_path() {
+	for f in $pinned_paths; do
+		[ "$f" = "$1" ] && return 0
+	done
+	return 1
+}
+
 matches_allowlist() {
 	while IFS= read -r glob; do
 		glob=${glob%"$cr"}
@@ -372,6 +393,7 @@ done <"$tmp/moves"
 diff_to "$tmp/changes" --name-status --no-renames "$pin_sha" HEAD
 
 added=0
+modified=0
 while IFS= read -r line; do
 	[ -n "$line" ] || continue
 	status=${line%%"$tab"*}
@@ -422,6 +444,10 @@ EOF
 		added=$((added + 1))
 		;;
 	M)
+		if [ "$bootstrap" = 0 ] && is_pinned_path "$path"; then
+			modified=$((modified + 1))
+			continue
+		fi
 		refuse "$path is modified" <<EOF
 Upstream wrote this file. Every upstream release will fight the edit and the
 next merge will be a conflict here, which is exactly what this fork exists to
@@ -458,4 +484,6 @@ done <"$tmp/changes"
 
 printf 'fork-gate: inside the boundary — upstream %s (%.12s) .. HEAD (%.12s): %s new path(s), all in the extension point\n' \
 	"$pin_tag" "$pin_sha" "$head" "$added"
+printf 'fork-gate: the only upstream paths a change may modify are %s (%s modified here); every other upstream edit, deletion, rename or type change fails\n' \
+	"$pinned_paths" "$modified"
 exit 0
