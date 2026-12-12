@@ -124,7 +124,7 @@ func TestDockerActionCanWaitForLauncherApproval(t *testing.T) {
 		}()
 
 		dec := json.NewDecoder(launcher)
-		reply := func(stdout string, wantAction bool) {
+		reply := func(command, stdout string, exit int) {
 			t.Helper()
 			var op struct {
 				Op   string
@@ -134,10 +134,10 @@ func TestDockerActionCanWaitForLauncherApproval(t *testing.T) {
 			if err := dec.Decode(&op); err != nil || op.Op != execOp {
 				t.Fatalf("expected audited exec, got %+v, %v", op, err)
 			}
-			if wantAction {
-				if strings.Join(op.Args.Argv, " ") != "docker restart example" {
-					t.Fatalf("unexpected command: %v", op.Args.Argv)
-				}
+			if strings.Join(op.Args.Argv, " ") != command {
+				t.Fatalf("unexpected command: %v, want %s", op.Args.Argv, command)
+			}
+			if command == "docker restart example" {
 				// Advance the fake clock beyond the short request budget.
 				time.Sleep(41 * time.Second)
 				select {
@@ -147,13 +147,14 @@ func TestDockerActionCanWaitForLauncherApproval(t *testing.T) {
 				}
 			}
 			if err := json.NewEncoder(launcher).Encode(map[string]any{
-				"op": execOp, "id": op.ID, "exit": 0, "stdout": stdout, "stderr": "",
+				"op": execOp, "id": op.ID, "exit": exit, "stdout": stdout, "stderr": "",
 			}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		reply("RG9ja2VyIHZlcnNpb24K", false)
-		reply("", true)
+		reply("docker --version", "RG9ja2VyIHZlcnNpb24K", 0)
+		reply("podman --version", "", 127)
+		reply("docker restart example", "", 0)
 		<-finished
 		if rec.Code != http.StatusOK {
 			t.Fatalf("action failed after approval: HTTP %d %s", rec.Code, rec.Body)

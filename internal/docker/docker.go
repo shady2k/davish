@@ -305,7 +305,9 @@ func checkExit(res audit.Result) error {
 		return apperr.New(apperr.CmdNeedsRoot, "the docker socket requires root")
 	case strings.Contains(msg, "No such container"):
 		return apperr.New(apperr.NotFound, "no such container")
-	case strings.Contains(msg, "Cannot connect to the Docker daemon"), strings.Contains(msg, "Is the docker daemon running"):
+	case strings.Contains(msg, "Cannot connect to the Docker daemon"),
+		strings.Contains(msg, "Is the docker daemon running"),
+		strings.Contains(msg, "failed to connect to the docker API") && strings.Contains(msg, "if the daemon is running"):
 		return apperr.New(apperr.DockerDown, "the docker daemon is not running")
 	}
 	return apperr.New(apperr.CmdFailed, "command failed")

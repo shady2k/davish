@@ -3,11 +3,15 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 )
 
 // The podman-* fixtures are the real output of Podman 4.9.3 on Ubuntu
@@ -75,30 +79,76 @@ func TestParseImageDetailPodman(t *testing.T) {
 	}
 }
 
-func TestParseRuntimes(t *testing.T) {
+type runtimeTransport struct {
+	conn.Transport
+	exec func(conn.ExecRequest) (conn.ExecResult, error)
+}
+
+func (t runtimeTransport) Exec(_ context.Context, request conn.ExecRequest) (conn.ExecResult, error) {
+	return t.exec(request)
+}
+
+func TestRuntimesUseFixedVersionReads(t *testing.T) {
 	for _, tc := range []struct {
-		out  string
-		want []Runtime
+		name, dockerVersion, podmanVersion string
+		want                               []Runtime
 	}{
-		{"Docker version 27.3.1, build ce12230\n#\n", []Runtime{RuntimeDocker}},
-		{"#\npodman\n", []Runtime{RuntimePodman}},
-		{"Docker version 27.3.1\n#\npodman\n", []Runtime{RuntimeDocker, RuntimePodman}},
-		// podman-docker: "docker" is Podman, and podman itself is there too.
-		{"podman version 4.9.3\n#\npodman\n", []Runtime{RuntimePodman}},
-		// Only the podman-docker wrapper on the PATH.
-		{"podman version 4.9.3\n#\n", []Runtime{RuntimeDockerPodman}},
-		{"#\n", []Runtime{}},
+		{name: "docker", dockerVersion: "Docker version 27.3.1", want: []Runtime{RuntimeDocker}},
+		{name: "podman", podmanVersion: "podman version 4.9.3", want: []Runtime{RuntimePodman}},
+		{name: "both", dockerVersion: "Docker version 27.3.1", podmanVersion: "podman version 4.9.3", want: []Runtime{RuntimeDocker, RuntimePodman}},
+		{name: "deduplicate wrapper", dockerVersion: "podman version 4.9.3", podmanVersion: "podman version 4.9.3", want: []Runtime{RuntimePodman}},
+		{name: "wrapper only", dockerVersion: "podman version 4.9.3", want: []Runtime{RuntimeDockerPodman}},
+		{name: "neither"},
 	} {
-		got := parseRuntimes(tc.out)
-		if len(got) != len(tc.want) {
-			t.Errorf("%q: got %v, want %v", tc.out, got, tc.want)
-			continue
-		}
-		for i := range got {
-			if got[i] != tc.want[i] {
-				t.Errorf("%q: got %v, want %v", tc.out, got, tc.want)
+		t.Run(tc.name, func(t *testing.T) {
+			var seen []string
+			transport := runtimeTransport{exec: func(request conn.ExecRequest) (conn.ExecResult, error) {
+				if len(request.Argv) != 2 || request.Argv[1] != "--version" || request.Line != "" || len(request.Stdin) != 0 {
+					t.Fatalf("expected one structured version read, got %+v", request)
+				}
+				bin := request.Argv[0]
+				seen = append(seen, bin)
+				switch bin {
+				case "docker":
+					if tc.dockerVersion != "" {
+						return conn.ExecResult{Stdout: []byte(tc.dockerVersion)}, nil
+					}
+					return conn.ExecResult{Exit: 127}, nil // standalone SSH command missing
+				case "podman":
+					if tc.podmanVersion != "" {
+						return conn.ExecResult{Stdout: []byte(tc.podmanVersion)}, nil
+					}
+					return conn.ExecResult{}, apperr.New(apperr.CmdMissing, "utility unavailable from helper")
+				default:
+					t.Fatalf("unexpected utility %q", bin)
+					return conn.ExecResult{}, nil
+				}
+			}}
+			service := New(audit.NewRunner(conn.TransportFor(func(string) conn.Transport { return transport }), nil))
+			got, err := service.Runtimes(t.Context(), "bound")
+			if err != nil || !slices.Equal(got.Available, tc.want) || got.Current != pick(tc.want, "") ||
+				!slices.Equal(seen, []string{"docker", "podman"}) {
+				t.Fatalf("runtimes = %+v, %v, commands = %v; want %v", got, err, seen, tc.want)
 			}
-		}
+		})
+	}
+}
+
+func TestRuntimesReportsTransportFailure(t *testing.T) {
+	offline := errors.New("disconnected")
+	transport := runtimeTransport{exec: func(conn.ExecRequest) (conn.ExecResult, error) {
+		return conn.ExecResult{}, offline
+	}}
+	service := New(audit.NewRunner(conn.TransportFor(func(string) conn.Transport { return transport }), nil))
+	if _, err := service.Runtimes(t.Context(), "bound"); !errors.Is(err, offline) {
+		t.Fatalf("runtimes error = %v, want %v", err, offline)
+	}
+}
+
+func TestMissingDockerDaemonReportsDockerDown(t *testing.T) {
+	res := audit.Result{Exit: 1, Stderr: []byte("failed to connect to the docker API at unix:///tmp/docker.sock; check if the path is correct and if the daemon is running: dial unix /tmp/docker.sock: connect: no such file or directory")}
+	if err := checkExit(res); codeOf(err) != apperr.DockerDown {
+		t.Fatalf("checkExit = %v, want %s", err, apperr.DockerDown)
 	}
 }
 
@@ -267,7 +317,7 @@ func TestSpecFromPodmanInspect(t *testing.T) {
 // has, and the one the user picked when it has both.
 func TestBin(t *testing.T) {
 	ctx := context.Background()
-	s := New(&plainRunner{res: audit.Result{Stdout: []byte("Docker version 27.3.1\n#\npodman\n")}})
+	s := New(&plainRunner{res: audit.Result{Stdout: []byte("version 27.3.1")}})
 	if got := s.Bin(ctx, "s1"); got != "docker" {
 		t.Errorf("both = %s", got)
 	}
@@ -277,7 +327,13 @@ func TestBin(t *testing.T) {
 	if got := s.Bin(ctx, "s1"); got != "podman" {
 		t.Errorf("chosen = %s", got)
 	}
-	only := New(&plainRunner{res: audit.Result{Stdout: []byte("#\npodman\n")}})
+	transport := runtimeTransport{exec: func(request conn.ExecRequest) (conn.ExecResult, error) {
+		if slices.Equal(request.Argv, []string{"podman", "--version"}) {
+			return conn.ExecResult{Stdout: []byte("podman version 4.9.3")}, nil
+		}
+		return conn.ExecResult{Exit: 127}, nil
+	}}
+	only := New(audit.NewRunner(conn.TransportFor(func(string) conn.Transport { return transport }), nil))
 	if got := only.Bin(ctx, "s1"); got != "podman" {
 		t.Errorf("podman only = %s", got)
 	}

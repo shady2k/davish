@@ -37,34 +37,20 @@ type Runtimes struct {
 	Current   Runtime   `json:"current"`
 }
 
-// detectLine asks which runtimes the server has; it changes nothing.
-// docker --version says "podman version …" for podman-docker.
-const detectLine = `command -v docker >/dev/null 2>&1 && { docker --version 2>/dev/null || echo docker; } | head -n 1
-echo '#'
-command -v podman >/dev/null 2>&1 && echo podman
-true`
-
-// parseRuntimes reads detectLine's answer: Docker first, as the app has
-// always used it, then Podman. A docker that is Podman is left out when
-// podman itself is there, as the same thing twice.
-func parseRuntimes(out string) []Runtime {
-	dockerPart, podmanPart, _ := strings.Cut(out, "#")
-	dockerLine := strings.TrimSpace(dockerPart)
-	hasPodman := strings.TrimSpace(podmanPart) == "podman"
-	list := []Runtime{}
-	switch {
-	case dockerLine == "":
-	case strings.Contains(strings.ToLower(dockerLine), "podman"):
-		if !hasPodman {
-			list = append(list, RuntimeDockerPodman)
-		}
-	default:
-		list = append(list, RuntimeDocker)
+// runtimeVersion is an audited CLI read that does not need a running daemon.
+// A missing utility is data. Transport and policy errors remain errors.
+func (s *Service) runtimeVersion(ctx context.Context, serverID string, runtime Runtime) (string, bool, error) {
+	result, err := s.run.Run(ctx, serverID, app, runtime.cmd("--version"))
+	if codeOf(err) == apperr.CmdMissing || (err == nil && result.Exit == 127) {
+		return "", false, nil
 	}
-	if hasPodman {
-		list = append(list, RuntimePodman)
+	if err != nil {
+		return "", false, err
 	}
-	return list
+	if err := checkExit(result); err != nil {
+		return "", false, err
+	}
+	return string(result.Stdout), true, nil
 }
 
 // pick is the runtime to use: the one chosen when the server has it, else
@@ -84,15 +70,28 @@ func pick(avail []Runtime, chosen string) Runtime {
 // Runtimes asks the server which runtimes it has, and says which one the
 // app uses for it.
 func (s *Service) Runtimes(ctx context.Context, serverID string) (Runtimes, error) {
-	// Straight through the runner, never with sudo: `command -v` needs no
-	// root, and asking for a password just to look would be wrong.
 	ctx, cancel := audit.WithCommandTimeout(ctx, readTimeout)
 	defer cancel()
-	res, err := s.run.Run(ctx, serverID, app, shellx.Cmd("sh", "-c", detectLine))
+	dockerVersion, hasDocker, err := s.runtimeVersion(ctx, serverID, RuntimeDocker)
 	if err != nil {
 		return Runtimes{}, err
 	}
-	avail := parseRuntimes(string(res.Stdout))
+	_, hasPodman, err := s.runtimeVersion(ctx, serverID, RuntimePodman)
+	if err != nil {
+		return Runtimes{}, err
+	}
+	avail := []Runtime{}
+	if hasDocker {
+		if !strings.Contains(strings.ToLower(dockerVersion), "podman") {
+			avail = append(avail, RuntimeDocker)
+		} else if !hasPodman {
+			// A standalone podman-docker wrapper identifies itself as Podman.
+			avail = append(avail, RuntimeDockerPodman)
+		}
+	}
+	if hasPodman {
+		avail = append(avail, RuntimePodman)
+	}
 	s.mu.Lock()
 	s.avail[serverID] = avail
 	cur := pick(avail, s.chosen[serverID])
