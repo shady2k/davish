@@ -90,8 +90,13 @@ func (e fileListEntry) LinkDestination() (string, bool) {
 }
 
 func fileCall[T any](ctx context.Context, b *bridge, operation string, args any) (T, error) {
+	return fileReplyOf[T](ctx, b, finiteRequest{Op: operation, Args: args})
+}
+
+func fileReplyOf[T any](ctx context.Context, b *bridge, request finiteRequest) (T, error) {
+	operation := request.Op
 	var value T
-	err := b.request(ctx, finiteRequest{Op: operation, Args: args}, func(frame []byte, id uint32) error {
+	err := b.request(ctx, request, func(frame []byte, id uint32) error {
 		var reply struct {
 			Op    string
 			ID    uint32
@@ -106,7 +111,7 @@ func fileCall[T any](ctx context.Context, b *bridge, operation string, args any)
 			ID    uint32
 			Error string
 		}
-		if decodeFrame(frame, &refusal, "op", "id", "error") && refusal.Op == operation && refusal.ID == id {
+		if decodeFrame(frame, &refusal, "op", "id", "error") && (refusal.Op == operation || (operation == "stream.open" && refusal.Op == "stream.end")) && refusal.ID == id {
 			if refusal.Error == "version_conflict" && operation == "file.write" {
 				return apperr.New(apperr.FSChanged, "the file changed on the host since it was read")
 			}

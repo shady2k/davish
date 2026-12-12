@@ -34,6 +34,7 @@ export type AppId =
 
 export interface EmbeddedHost {
   host: string
+  parentOrigin: string
   systemdUnavailable: string
 }
 

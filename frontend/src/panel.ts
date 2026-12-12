@@ -56,7 +56,7 @@ window.addEventListener('message', (event) => {
 window.addEventListener('contextmenu', (event) => event.preventDefault(), { capture: true })
 
 try {
-  const { host, module, theme: initialTheme, unavailable } = await bootstrap
+  const { host, module, parentOrigin, theme: initialTheme, unavailable } = await bootstrap
   if (initialTheme) theme.set(initialTheme)
   await loadLang()
   document.documentElement.lang = lang
@@ -80,6 +80,7 @@ try {
       unavailable: unavailable ? unavailableText[unavailable][lang] : undefined,
       embedded: {
         host,
+        parentOrigin,
         systemdUnavailable: systemdUnavailable[lang],
       },
     },

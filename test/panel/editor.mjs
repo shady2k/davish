@@ -24,7 +24,7 @@ after(() => browser?.close());
 
 // The test launcher holds only file.write for approval. Reads and commits
 // access a disposable file through the same wire frames as a panel launch.
-async function openEditor(t) {
+async function openEditor(t, { edit = true } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "davish-editor-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const socketPath = join(directory, "bridge.sock");
@@ -43,16 +43,19 @@ async function openEditor(t) {
   });
 
   let nextWrite;
+  let pendingUpload;
+  let expectedTicket;
+  let transferred;
   let peer;
   const bridge = unix((socket) => {
     peer = socket;
     const frames = createInterface({ input: socket });
     frames.on("line", async (line) => {
-      const { op, id, args, ...hello } = JSON.parse(line);
+      const { op, id, args, kind, ...hello } = JSON.parse(line);
       const send = (fields) =>
         socket.write(JSON.stringify({ op, id, ...fields }) + "\n");
       if (op === "hello") {
-        assert.equal(hello.version, "davish-panel-v4");
+        assert.equal(hello.version, "davish-panel-v5");
         assert.equal(hello.token === token, true, "unexpected launch token");
         send({ version: hello.version, hostKind: "local" });
         return;
@@ -61,6 +64,36 @@ async function openEditor(t) {
       const old = await current();
       const info = metadata(old);
       switch (op) {
+        case "stream.open":
+          assert.equal(args.path, file);
+          if (kind === "file.download") {
+            expectedTicket = randomBytes(32).toString("hex");
+            send({ value: { ticket: expectedTicket } });
+          } else {
+            assert.equal(kind, "file.upload");
+            pendingUpload = { id, size: args.size, chunks: [], accepted: 0 };
+            send({ accepted: 0 });
+          }
+          break;
+        case "stream.write": {
+          assert.equal(args.stream, pendingUpload.id);
+          const data = Buffer.from(args.data, "base64");
+          assert.ok(data.length <= 32 * 1024);
+          pendingUpload.chunks.push(data);
+          pendingUpload.accepted += data.length;
+          send({ accepted: pendingUpload.accepted });
+          break;
+        }
+        case "stream.finish":
+          assert.equal(args.stream, pendingUpload.id);
+          assert.equal(pendingUpload.accepted, pendingUpload.size);
+          transferred = Buffer.concat(pendingUpload.chunks);
+          await writeFile(file, transferred);
+          send({ accepted: pendingUpload.accepted });
+          break;
+        case "stream.cancel":
+          if (pendingUpload?.id === id) pendingUpload = undefined;
+          break;
         case "file.home":
           send({ value: directory });
           break;
@@ -131,7 +164,17 @@ async function openEditor(t) {
   const host = http((_request, response) => {
     response.setHeader("Content-Type", "text/html");
     response.end(
-      `<iframe src="${panelURL}" width="1100" height="700"></iframe>`,
+      `<iframe src="${panelURL}" width="1100" height="700"></iframe>
+       <script>
+         const frame = document.querySelector('iframe');
+         const origin = new URL(frame.src).origin;
+         window.addEventListener('message', (event) => {
+           if (event.source !== frame.contentWindow || event.origin !== origin ||
+               event.data?.type !== 'davish.panel.save-download') return;
+           window.preparedDownload = event.data;
+           frame.contentWindow.postMessage({ type: 'davish.panel.download-result', outcome: 'saved' }, origin);
+         });
+       </script>`,
     );
   });
   await once(host.listen(0, "127.0.0.1"), "listening");
@@ -163,7 +206,12 @@ async function openEditor(t) {
   page.setDefaultTimeout(timeout);
   await page.goto(origin);
   const frame = page.frameLocator("iframe");
-  await frame.getByRole("option", { name: /config.txt/ }).dblclick();
+  const row = frame.getByRole("option", { name: /config.txt/ });
+  if (!edit) {
+    await row.click();
+    return { frame, page, expectedTicket: () => expectedTicket, receivedUpload: () => transferred };
+  }
+  await row.dblclick();
   const editor = frame.locator(".cm-content");
   await editor.getByText("original", { exact: true }).waitFor();
   await editor.press("Control+End");
@@ -259,3 +307,27 @@ test(
     assert.equal(await current(), "originala");
   },
 );
+
+test("embedded Files sends a download ticket and streams an upload above 1 MiB", { timeout: 30000 }, async (t) => {
+  const { frame, page, expectedTicket, receivedUpload } = await openEditor(t, { edit: false });
+  await frame.getByRole("button", { name: "Download" }).click();
+  await page.waitForFunction(() => window.preparedDownload?.ticket);
+  assert.deepEqual(await page.evaluate(() => window.preparedDownload), {
+    type: "davish.panel.save-download",
+    ticket: expectedTicket(),
+  });
+
+  const bytes = Buffer.alloc(1536 * 1024, 97);
+  const picker = page.waitForEvent("filechooser");
+  await frame.getByRole("button", { name: "Upload" }).click();
+  const input = await picker;
+  const upload = page.waitForResponse((response) => response.url().endsWith("/FilesUpload"));
+  await input.setFiles({ name: "config.txt", mimeType: "text/plain", buffer: bytes });
+  const response = await upload;
+  assert.equal(response.ok(), true);
+  const updates = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+  assert.ok(updates.some((update) => update.accepted > 0 && update.accepted < bytes.length));
+  assert.deepEqual(updates.at(-1), { done: true });
+  assert.equal(receivedUpload().length, bytes.length);
+  assert.equal(version(receivedUpload()), version(bytes));
+});

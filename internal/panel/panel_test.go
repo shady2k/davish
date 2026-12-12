@@ -84,7 +84,7 @@ func listen(t *testing.T, version any) (string, string, <-chan net.Conn) {
 		_ = wire.SetDeadline(time.Now().Add(5 * time.Second))
 		var hello struct{ Op, Version, Token string }
 		if err := json.NewDecoder(wire).Decode(&hello); err != nil ||
-			hello.Op != "hello" || hello.Version != "davish-panel-v4" || hello.Token != token {
+			hello.Op != "hello" || hello.Version != bridgeVersion || hello.Token != token {
 			t.Error("invalid child handshake")
 			_ = wire.Close()
 			return
@@ -99,12 +99,15 @@ func listen(t *testing.T, version any) (string, string, <-chan net.Conn) {
 	return path, token, peers
 }
 
-func TestRefusesVersionBeforeBootstrap(t *testing.T) {
-	socket, token, _ := listen(t, "davish-panel-v3")
+func TestV5RefusesV4BeforeBootstrap(t *testing.T) {
+	socket, token, _ := listen(t, "davish-panel-v4")
 	ready := false
 	err := Serve(t.Context(), "Local", "services", testOrigin, "", socket, token,
-		fstest.MapFS{"panel.html": {Data: []byte("<html>")}}, func(string) error { ready = true; return nil })
-	if err == nil || !strings.Contains(err.Error(), "davish-panel-v4") || ready {
+		fstest.MapFS{"panel.html": {Data: []byte("<html>")}}, func(string) error {
+			ready = true
+			return errors.New("test stopped an unexpected bootstrap")
+		})
+	if err == nil || !strings.Contains(err.Error(), "davish-panel-v5") || ready {
 		t.Fatalf("handshake error = %v, URL announced = %t", err, ready)
 	}
 }

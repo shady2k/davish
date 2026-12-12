@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"mime"
 	"net"
 	"net/http"
 	"strings"
@@ -91,7 +92,13 @@ func (p *panel) handler(host, root string, page []byte, assets fs.FS) http.Handl
 			return
 		}
 		if name, bindingPath := strings.CutPrefix(path, "api/bindings/"); bindingPath {
-			if r.Method != http.MethodPost || origin != self || r.Header.Get("Content-Type") != "application/json" {
+			contentType := r.Header.Get("Content-Type")
+			allowed := contentType == "application/json"
+			if name == "FilesUpload" && p.streams[name] != nil {
+				mediaType, _, err := mime.ParseMediaType(contentType)
+				allowed = err == nil && mediaType == "multipart/form-data"
+			}
+			if r.Method != http.MethodPost || origin != self || !allowed {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}

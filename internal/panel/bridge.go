@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	bridgeVersion      = "davish-panel-v4"
+	bridgeVersion      = "davish-panel-v5"
 	execOp             = "exec"
 	maxFrame           = 4 << 20
 	readRequestTimeout = 30 * time.Second
@@ -143,12 +143,21 @@ func (b *bridge) receive(scan *bufio.Scanner) {
 			return
 		}
 		switch head.Op {
-		case execOp, "file.home", "file.stat", "file.lstat", "file.list", "file.read",
+		case execOp, "stream.open", "stream.write", "stream.finish", "file.home", "file.stat", "file.lstat", "file.list", "file.read",
 			"file.readlink", "file.write", "file.access", "file.mkdir", "file.rename":
 			if !b.receiveReply(head.ID, frame) {
 				return
 			}
 		case "stream.data", "stream.end":
+			b.replyMu.Lock()
+			finite := head.Op == "stream.end" && head.ID == b.replyID && b.reply != nil
+			b.replyMu.Unlock()
+			if finite {
+				if !b.receiveReply(head.ID, frame) {
+					return
+				}
+				continue
+			}
 			if !b.receiveStream(head.Op, head.ID, frame) {
 				return
 			}
@@ -230,6 +239,7 @@ func bridgeOffline() error {
 type finiteRequest struct {
 	Op   string `json:"op"`
 	ID   uint32 `json:"id"`
+	Kind string `json:"kind,omitempty"`
 	Args any    `json:"args"`
 }
 
@@ -241,7 +251,7 @@ func (r finiteRequest) timeout(ctx context.Context) time.Duration {
 		if audit.IsChanging(ctx) {
 			return approvalRequestTimeout
 		}
-	case "file.write", "file.mkdir", "file.rename":
+	case "file.write", "file.mkdir", "file.rename", "stream.finish":
 		return approvalRequestTimeout
 	}
 	return readRequestTimeout
@@ -284,6 +294,9 @@ func (b *bridge) request(ctx context.Context, request finiteRequest, decode func
 		return err
 	}
 	if err := ctx.Err(); err != nil {
+		if request.Op == "stream.open" {
+			b.sendCancel(request.ID)
+		}
 		return err
 	}
 	return decode(frame, request.ID)
@@ -318,6 +331,9 @@ func (b *bridge) exchange(ctx context.Context, request finiteRequest) ([]byte, e
 	case <-b.done:
 		return nil, bridgeOffline()
 	case <-ctx.Done():
+		if request.Op == "stream.open" {
+			b.sendCancel(request.ID)
+		}
 		if request.Op == execOp {
 			_ = b.send(context.WithoutCancel(ctx), struct {
 				Op string `json:"op"`
