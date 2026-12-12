@@ -93,6 +93,24 @@ func (b *Bridge) execCommand(ctx context.Context, line string, stdin []byte) (co
 // SSH creates one in-process client for a binding call. Report records any
 // command error before the upstream SSH caller reduces it to an exit status.
 func (b *Bridge) SSH(ctx context.Context, report func(error)) (*ssh.Client, error) {
+	return b.ssh(ctx, report, unwrapRemoteLine)
+}
+
+// MonitorSSH adapts the upstream Linux system views, whose fixed scripts are
+// passed on stdin. The remote collector still uses FollowMonitor.
+func (b *Bridge) MonitorSSH(ctx context.Context, report func(error)) (*ssh.Client, error) {
+	if b.HostKind() != "ssh" {
+		return nil, Failure("unsupported_operation")
+	}
+	return b.ssh(ctx, report, func(command string) (string, error) {
+		if command != "sh -s" {
+			return "", errors.New("unexpected system monitor command")
+		}
+		return command, nil
+	})
+}
+
+func (b *Bridge) ssh(ctx context.Context, report func(error), decode func(string) (string, error)) (*ssh.Client, error) {
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err
@@ -125,7 +143,7 @@ func (b *Bridge) SSH(ctx context.Context, report func(error)) (*ssh.Client, erro
 			}
 			channel, requests, err := incoming.Accept()
 			if err == nil {
-				go b.serveCommand(ctx, channel, requests, report)
+				go b.serveCommand(ctx, channel, requests, report, decode)
 			}
 		}
 	}()
@@ -189,7 +207,7 @@ func (c *sshPipe) flush() {
 	}
 }
 
-func (b *Bridge) serveCommand(ctx context.Context, ch ssh.Channel, requests <-chan *ssh.Request, report func(error)) {
+func (b *Bridge) serveCommand(ctx context.Context, ch ssh.Channel, requests <-chan *ssh.Request, report func(error), decode func(string) (string, error)) {
 	defer func() { _ = ch.Close() }()
 	for req := range requests {
 		var payload struct{ Line string }
@@ -211,7 +229,7 @@ func (b *Bridge) serveCommand(ctx context.Context, ch ssh.Channel, requests <-ch
 			}
 			cancel()
 		}()
-		line, err := unwrapRemoteLine(payload.Line)
+		line, err := decode(payload.Line)
 		var result commandResult
 		if err == nil {
 			result, err = b.runSSHCommand(ctx, ch, line)

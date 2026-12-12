@@ -52,6 +52,7 @@ type Bridge struct {
 	mu      sync.Mutex
 	next    uint32
 	pending map[uint32]chan<- []byte
+	streams map[uint32]*subscription
 }
 
 // Dial authenticates the launcher's private socket before returning a bridge.
@@ -111,6 +112,7 @@ func authenticate(ctx context.Context, conn net.Conn, token string) (*Bridge, er
 	b := &Bridge{
 		conn: conn, kind: reply.HostKind, done: make(chan struct{}),
 		pending: make(map[uint32]chan<- []byte),
+		streams: make(map[uint32]*subscription),
 	}
 	go b.receive(scan, stop)
 	ready = true
@@ -119,6 +121,9 @@ func authenticate(ctx context.Context, conn net.Conn, token string) (*Bridge, er
 
 // HostKind is the launcher-authenticated host kind, either ssh or local.
 func (b *Bridge) HostKind() string { return b.kind }
+
+// Done is closed when nocx ends the launch connection.
+func (b *Bridge) Done() <-chan struct{} { return b.done }
 
 // Close ends the authenticated connection.
 func (b *Bridge) Close() error { return b.conn.Close() }
@@ -136,6 +141,11 @@ func (b *Bridge) receive(scan *bufio.Scanner, stop func() bool) {
 			return
 		}
 		b.mu.Lock()
+		if stream := b.streams[head.ID]; stream != nil {
+			stream.deliver(frame)
+			b.mu.Unlock()
+			continue
+		}
 		reply := b.pending[head.ID]
 		delete(b.pending, head.ID)
 		b.mu.Unlock()
