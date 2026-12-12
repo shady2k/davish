@@ -18,6 +18,12 @@ Every path that comes back must match a glob in
 [`fork-baseline.txt`](../fork-baseline.txt). Anything else fails the push and
 fails CI.
 
+The delta is read with `git diff --name-status`, so a rename or a copy names both
+of its paths and both are checked: an upstream file cannot leave the boundary by
+being moved, and upstream code does not enter the extension point by being
+copied into it. A deletion is checked like any other change — a file upstream has
+cannot simply disappear.
+
 ## The extension point
 
 - `internal/conn/**` — the transport the launcher supplies: exec, buffered files,

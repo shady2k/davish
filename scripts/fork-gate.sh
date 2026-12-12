@@ -7,7 +7,7 @@
 # thing that says whether a tree does. It compares the tree it is run in against
 # the pinned upstream release in .github/fork-upstream.txt:
 #
-#     git diff --name-only --no-renames <pinned-sha> HEAD
+#     git diff --name-status <pinned-sha> HEAD
 #
 # Every path that comes back must match one glob in fork-allowlist.txt, or be an
 # entry in fork-baseline.txt. Anything else is a boundary violation, and the run
@@ -196,7 +196,29 @@ matches_allowlist() {
 
 tab=$(printf '\t')
 
-git_at diff --name-only --no-renames "$sha" HEAD >"$tmp/changed"
+# The status form, not the name-only form: a rename or a copy names two paths,
+# and both are checked. Upstream code may not leave the boundary by moving, and
+# may not enter the extension point by being copied into it. A deletion is one
+# path and is checked like any other.
+git_at diff --name-status -C -M "$sha" HEAD >"$tmp/status"
+: >"$tmp/entries"
+: >"$tmp/changed"
+while IFS="$tab" read -r kind p1 p2; do
+	[ -n "${kind:-}" ] || continue
+	case $kind in
+	R* | C*)
+		[ -n "${p2:-}" ] || die "git reported $kind without a destination path"
+		printf '%s-src\t%s\n' "$kind" "$p1" >>"$tmp/entries"
+		printf '%s-dst\t%s\n' "$kind" "$p2" >>"$tmp/entries"
+		printf '%s\n%s\n' "$p1" "$p2" >>"$tmp/changed"
+		;;
+	*)
+		printf '%s\t%s\n' "$kind" "$p1" >>"$tmp/entries"
+		printf '%s\n' "$p1" >>"$tmp/changed"
+		;;
+	esac
+done <"$tmp/status"
+sort -u "$tmp/changed" -o "$tmp/changed"
 total=$(wc -l <"$tmp/changed" | tr -d ' ')
 
 : >"$tmp/allowed"
@@ -214,8 +236,14 @@ if [ -f "$baseline" ]; then
 	done <"$baseline"
 fi
 
-while IFS= read -r path; do
-	[ -n "$path" ] || continue
+while IFS="$tab" read -r kind path; do
+	[ -n "${path:-}" ] || continue
+	case $kind in
+	*-src) move=src ;;
+	*-dst) move=dst ;;
+	D) move=deleted ;;
+	*) move=none ;;
+	esac
 	if matches_allowlist "$path"; then
 		printf '%s\n' "$path" >>"$tmp/allowed"
 		continue
@@ -229,12 +257,12 @@ while IFS= read -r path; do
 		if [ "$blob" = "$recorded" ]; then
 			printf '%s\n' "$path" >>"$tmp/legacy"
 		else
-			printf 'frozen:%s\n' "$path" >>"$tmp/violations"
+			printf 'frozen:%s\t%s\n' "$path" "$move" >>"$tmp/violations"
 		fi
 		continue
 	fi
-	printf 'outside:%s\n' "$path" >>"$tmp/violations"
-done <"$tmp/changed"
+	printf 'outside:%s\t%s\n' "$path" "$move" >>"$tmp/violations"
+done <"$tmp/entries"
 
 stale_count=0
 grew_count=0
@@ -293,11 +321,11 @@ summary() {
 if [ "$report" = 1 ]; then
 	summary
 	printf '\nOutside the boundary:\n'
-	sed -n 's/^outside://p' "$tmp/violations"
+	sed -n 's/^outside://p' "$tmp/violations" | cut -f1
 	printf '\nFrozen legacy paths:\n'
 	cat "$tmp/frozen-order"
 	printf '\nStale or growing baseline entries:\n'
-	sed -n 's/^stale://p;s/^grew://p' "$tmp/violations"
+	sed -n 's/^stale://p;s/^grew://p' "$tmp/violations" | cut -f1
 	exit 0
 fi
 
@@ -305,9 +333,25 @@ fail=0
 if [ "$outside" -gt 0 ]; then
 	fail=1
 	printf 'fork-gate: %s path(s) outside the fork boundary\n\n' "$outside"
-	sed -n 's/^outside://p' "$tmp/violations" | while IFS= read -r path; do
+	sed -n 's/^outside://p' "$tmp/violations" | while IFS="$tab" read -r path move; do
 		printf '  %s\n' "$path"
 		printf '    This is not part of the panel'"'"'s extension point.\n'
+		case ${move:-none} in
+		deleted)
+			if git_at cat-file -e "$sha:$path" 2>/dev/null; then
+				printf '    It deletes a file upstream has: removing it is a change to an upstream\n'
+				printf '    module like any other, and the path is checked for that reason.\n'
+			fi
+			;;
+		src)
+			printf '    It is the source of a rename or a copy: upstream code cannot leave the\n'
+			printf '    boundary by moving the file, so the path being moved is checked too.\n'
+			;;
+		dst)
+			printf '    It is the destination of a rename or a copy; the path it came from is\n'
+			printf '    checked as well.\n'
+			;;
+		esac
 		printf '    The fork stays mergeable with upstream only while its product code lives in\n'
 		printf '    internal/conn and internal/panel. Move the behaviour there — extend the\n'
 		printf '    transport with the operation, or bind the applet to it — rather than editing\n'
@@ -320,8 +364,18 @@ fi
 if [ "$frozen" -gt 0 ]; then
 	fail=1
 	printf 'fork-gate: %s frozen legacy path(s) whose content changed\n\n' "$frozen"
-	sed -n 's/^frozen://p' "$tmp/violations" | while IFS= read -r path; do
+	sed -n 's/^frozen://p' "$tmp/violations" | while IFS="$tab" read -r path move; do
 		printf '  %s\n' "$path"
+		case ${move:-none} in
+		src)
+			printf '    It is the source of a rename or a copy, so the file is gone or rewritten\n'
+			printf '    where upstream keeps it; both paths are checked.\n'
+			;;
+		deleted)
+			printf '    It deletes a file the fork had already changed: the file is gone, and the\n'
+			printf '    behaviour has to move, not disappear.\n'
+			;;
+		esac
 		printf '    It was frozen at a content that predates this gate, and it must not grow:\n'
 		printf '    move the behaviour into internal/conn (a transport capability) or\n'
 		printf '    internal/panel (an applet binding), let the file return to its upstream\n'
