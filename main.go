@@ -1,3 +1,5 @@
+//go:build !panel
+
 // Davish is a desktop app for managing Linux servers over SSH.
 package main
 
@@ -26,6 +28,8 @@ import (
 
 //go:embed all:frontend/dist
 var assets embed.FS
+
+var panelAssets = assets
 
 // wails.json holds the version a release is tagged with; the updater
 // compares against it.
