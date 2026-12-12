@@ -1,4 +1,5 @@
-import { emit, EventsOn } from './runtime'
+import type { SysmonStatus } from '../lib/api/events'
+import { emit, EventsOn, showUnavailable } from './runtime'
 
 export interface Bootstrap {
   host: string
@@ -41,12 +42,44 @@ async function stream(name: string, args: unknown[], signal: AbortSignal) {
       rest = lines.pop() ?? ''
       for (const line of lines) {
         const frame = JSON.parse(line) as { event: string; value: unknown }
-        emit(frame.event, frame.value)
+        switch (frame.event) {
+          case 'logs:end':
+            await emitLogEnd(frame.value as LogEnd)
+            break
+          case 'sysmon:status': {
+            const { failure, ...status } = frame.value as SysmonStatus & { failure?: unknown }
+            if (failure) {
+              status.message = (await panelUserError(failure)).message
+              showUnavailable(status.message)
+            }
+            emit(frame.event, status)
+            break
+          }
+          default:
+            emit(frame.event, frame.value)
+        }
       }
     }
   } finally {
     reader.releaseLock()
   }
+}
+
+interface LogEnd {
+  streamID: string
+  error?: unknown
+}
+
+async function emitLogEnd(event: LogEnd) {
+  // LogsApp checks for a lost connection before formatting other failures.
+  const error = event.error ? await panelUserError(event.error) : undefined
+  emit('logs:end', error?.code === 'CONN_NOT_CONNECTED' ? { ...event, error } : event)
+}
+
+async function panelUserError(error: unknown) {
+  // The applet runtime and locale must load after window.runtime is installed.
+  const { toUserError } = await import('./errors')
+  return toUserError(error)
 }
 
 export function installBindings(boot: Bootstrap) {
@@ -58,8 +91,8 @@ export function installBindings(boot: Bootstrap) {
     const controller = new AbortController()
     logs.set(id, controller)
     void stream('LogsFollow', [id, { ...source, serverID, asRoot }], controller.signal)
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) emit('logs:end', { streamID: id, error })
+      .catch(async (error: unknown) => {
+        if (!controller.signal.aborted) await emitLogEnd({ streamID: id, error })
       })
       .finally(() => logs.delete(id))
     return Promise.resolve({ streamID: id, sudo: '' })
@@ -69,9 +102,11 @@ export function installBindings(boot: Bootstrap) {
       if (++watches === 1) {
         monitor = new AbortController()
         const { signal } = monitor
-        void stream('MonitorWatch', [serverID], signal).catch((error: unknown) => {
+        void stream('MonitorWatch', [serverID], signal).catch(async (error: unknown) => {
           if (!signal.aborted) {
-            emit('sysmon:status', { serverID, state: 'error', message: String(error) })
+            const { message } = await panelUserError(error)
+            showUnavailable(message)
+            emit('sysmon:status', { serverID, state: 'error', message })
           }
         })
       }

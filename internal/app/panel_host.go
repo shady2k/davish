@@ -156,7 +156,7 @@ type panelClients struct {
 	monitor bool
 	close   []io.Closer
 	mu      sync.Mutex
-	refusal error
+	refusal panel.Failure
 }
 
 func (c *panelClients) Client(id string) (*ssh.Client, error) {
@@ -168,10 +168,16 @@ func (c *panelClients) Client(id string) (*ssh.Client, error) {
 		connect = c.bridge.MonitorSSH
 	}
 	client, err := connect(c.ctx, func(err error) {
+		// Closing a local SSH session is also how audit stops a timed-out
+		// command. Keep the audit result unless nocx sent a refusal.
+		var failure panel.Failure
+		if !errors.As(err, &failure) {
+			return
+		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if c.refusal == nil {
-			c.refusal = err
+		if c.refusal == "" {
+			c.refusal = failure
 		}
 	})
 	if err == nil {
@@ -376,7 +382,7 @@ func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessag
 	result, err := bindHostMethod(fn, args)
 	clients.mu.Lock()
 	defer clients.mu.Unlock()
-	if clients.refusal != nil {
+	if clients.refusal != "" {
 		return nil, clients.refusal
 	}
 	return result, err
@@ -462,7 +468,8 @@ func (h *panelHost) fileBindings(ctx context.Context) map[string]any {
 		"FilesSave": func(id, name string, data []byte, opts struct {
 			Version string `json:"version"`
 			Backup  bool   `json:"backup"`
-		}) (any, error) {
+		},
+		) (any, error) {
 			if err := check(id); err != nil {
 				return nil, err
 			}
@@ -603,9 +610,16 @@ func (h *panelHost) watchMonitor(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, panel.Failure("unsupported_operation")) {
 			state = sysmon.StateUnsupported
 		}
-		_ = send(events.SysmonStatus, sysmon.Status{
-			ServerID: h.serverID, State: state, Message: "Remote metrics stream ended",
-		})
+		status := struct {
+			sysmon.Status
+			Failure any `json:"failure,omitempty"`
+		}{Status: sysmon.Status{
+			ServerID: h.serverID, State: state, OS: platform.Linux, Message: "Remote metrics stream ended",
+		}}
+		if err != nil {
+			status.Failure = panelError(err)
+		}
+		_ = send(events.SysmonStatus, status)
 	}
 }
 

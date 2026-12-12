@@ -13,6 +13,10 @@ export default defineConfig({
     alias: [
       { find: /^.*\/wailsjs\/runtime\/runtime$/, replacement: source('./src/panel/runtime.ts') },
       { find: /^.*\/lib\/api\/transfer$/, replacement: source('./src/panel/transfer.ts') },
+      {
+        find: /^.*\/api\/errors$/,
+        replacement: source('./src/panel/errors.ts'),
+      },
       { find: /^.*\/wm\/intents\.svelte$/, replacement: source('./src/panel/intents.ts') },
       { find: /^.*\/wm\/TitleBar\.svelte$/, replacement: source('./src/panel/TitleBar.svelte') },
       { find: /^.*\/viewer\/requests\.svelte$/, replacement: source('./src/panel/viewer.ts') },

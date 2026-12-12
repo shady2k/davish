@@ -4,6 +4,7 @@
   import { detectLanguage } from '../apps/editor/languages'
   import { decodeBase64, encodeBase64 } from '../lib/api/base64'
   import { binding } from './bindings'
+  import { toUserError } from './errors'
 
   let {
     serverID,
@@ -30,14 +31,9 @@
         version = file.version
       })
       .catch((error: unknown) => {
-        message = errorText(error)
+        message = toUserError(error).message
       })
   })
-
-  function errorText(error: unknown) {
-    if (error && typeof error === 'object' && 'message' in error) return String(error.message)
-    return String(error)
-  }
 
   async function save() {
     if (busy || !version || !dirty) return
@@ -56,7 +52,7 @@
       dirty = read() !== current
       message = 'Saved'
     } catch (error) {
-      message = errorText(error)
+      message = toUserError(error).message
     } finally {
       busy = false
     }
