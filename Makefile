@@ -1,4 +1,4 @@
-.PHONY: dev build check lint test test-integration frontend-install sshd-up sshd-down sshd-keys bench
+.PHONY: dev build panel-assets panel-linux panel-macos check lint test test-integration frontend-install sshd-up sshd-down sshd-keys bench
 
 FRONTEND := frontend
 COMPOSE  := docker compose -f test/sshd/compose.yml
@@ -8,6 +8,19 @@ dev:
 
 build:
 	wails build
+
+# The downloadable panel serves HTTP without the desktop WebView.
+panel-assets:
+	cd $(FRONTEND) && npm exec -- vite build --mode panel
+
+panel-linux: panel-assets
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags panel -trimpath -o build/bin/davish-linux-amd64 .
+
+# Native counters on macOS use cgo and the system SDK.
+panel-macos: panel-assets
+	CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -tags panel -trimpath -o build/bin/davish-darwin-arm64 .
+	CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -tags panel -trimpath -o build/bin/davish-darwin-amd64 .
+	lipo -create build/bin/davish-darwin-arm64 build/bin/davish-darwin-amd64 -output build/bin/davish-darwin-universal
 
 # Start time and idle memory of the built app; run `make build` first.
 bench:

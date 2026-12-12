@@ -5,6 +5,7 @@ Notable changes to Davish, in English. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Fixed
+- **Embedded panel**: the Linux component starts without a system WebKitGTK installation.
 - **Embedded panel**: Monitor details, host SSH keys and file previews use the selected host.
 - **Embedded panel**: Logs searches and pages through the host history, actions can wait for host approval, and Overwrite checks the current file version.
 - **Editor saves** keep changes typed during a pending save and allow another attempt after the host declines a save.

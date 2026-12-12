@@ -36,7 +36,7 @@ func runPanel(args []string) error {
 	if err := os.Unsetenv("DAVISH_PANEL_TOKEN"); err != nil {
 		return errors.New("could not clear the panel launch token")
 	}
-	dist, err := fs.Sub(assets, "frontend/dist/panel")
+	dist, err := fs.Sub(panelAssets, "frontend/dist/panel")
 	if err != nil {
 		return errors.New("could not load panel assets")
 	}

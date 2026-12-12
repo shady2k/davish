@@ -1,9 +1,8 @@
 #!/bin/sh
 # Publishes one Server Panel component release (docs/panel-release.md).
 #
-# Run from a checkout of this repository, after the `ci.yml` run for the tagged
-# commit has finished and its two builds have been flattened into one directory
-# under the names the manifest expects (docs/panel-release.md):
+# Run from a checkout of this repository after building the panel executables
+# from the tagged commit and collecting them as described in docs/panel-release.md.
 #
 #   scripts/panel-release.sh 1.16.0-panel.1 /tmp/panel-artifacts
 #
@@ -29,6 +28,16 @@ version="${1:?usage: scripts/panel-release.sh <version> <dist dir>}"
 dist="${2:?usage: scripts/panel-release.sh <version> <dist dir>}"
 repo="${PANEL_RELEASE_REPO:-shady2k/davish}"
 tag="panel-v$version"
+
+# Reject a desktop executable before it can be signed for the panel channel.
+linux_artifact=$(LC_ALL=C file -b "$dist/davish-linux-amd64")
+case "$linux_artifact" in
+  ELF*"x86-64"*"statically linked"*) ;;
+  *)
+    echo "davish-linux-amd64 must be a static Linux x86-64 panel executable; run make panel-linux" >&2
+    exit 1
+    ;;
+esac
 
 test -n "${DAVISH_PANEL_SIGNING_KEY:-}" || {
   echo "DAVISH_PANEL_SIGNING_KEY is empty; export the base64 ML-DSA-65 seed" >&2

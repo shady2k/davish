@@ -55,53 +55,33 @@ when a release is in a hurry.
 
 ## How to publish one
 
-The binaries come from the workflow this repository already runs — `ci.yml`
-builds the app on macOS (universal), Ubuntu and Windows on every pull request,
-and its `check (macos-latest)` and `check (ubuntu-24.04)` jobs upload what they
-built. A release is the Linux build of `ubuntu-24.04` and the `Davish.app`
-binary of `macos-latest`, at one commit.
+Build the panel artifacts from the exact tagged source. The panel build embeds
+the panel frontend and serves it over HTTP. Its Linux executable is static,
+so it starts on a machine without system WebKitGTK.
 
 1. Tag the commit to release and push the tag. The tag names the source the
    releases must correspond to:
 
    ```sh
-   git tag panel-v1.16.0-panel.1
-   git push origin panel-v1.16.0-panel.1
+   git tag panel-v1.16.1-panel.4
+   git push origin panel-v1.16.1-panel.4
    ```
 
-2. Run `ci.yml` on the commit the tag names — `gh workflow run ci.yml --ref
-   <branch>` works on any pushed branch, and a pull request at that commit is
-   how it was reached before `workflow_dispatch` existed — and download that
-   run's artifacts:
+2. Check out that tag on the Linux and macOS builders. Run
+   `make frontend-install` on both, then `make panel-linux` on Linux and
+   `make panel-macos` on macOS. The macOS build uses the SDK for native
+   Monitor counters and combines arm64 and x86_64 in one executable.
 
-   ```sh
-   gh run download --repo shady2k/davish --dir /tmp/panel-artifacts \
-     "$(gh run list --repo shady2k/davish --workflow ci --limit 1 --json databaseId --jq '.[0].databaseId')"
-   ```
-
-3. Flatten them into one directory under the names the manifest expects, and
-   check the binary still answers panel mode before it is published:
-
-   ```sh
-   mkdir -p /tmp/panel-artifacts/dist
-   cp "/tmp/panel-artifacts/davish-macOS/Davish.app/Contents/MacOS/Davish" \
-      /tmp/panel-artifacts/dist/davish-darwin-universal
-   tar -xzf /tmp/panel-artifacts/davish-Linux/Davish-ci-linux-amd64.tar.gz \
-      -C /tmp/panel-artifacts Davish
-   cp /tmp/panel-artifacts/Davish /tmp/panel-artifacts/dist/davish-linux-amd64
-   chmod 755 /tmp/panel-artifacts/dist/davish-*
-   /tmp/panel-artifacts/dist/davish-linux-amd64 panel --x   # prints the panel usage
-   ```
-
-   Running that check needs the GTK/WebKit libraries the application links
-   (`libgtk-3-0`, `libwebkit2gtk-4.1-0` on Debian/Ubuntu) — the binary is the
-   same one, panel mode simply never creates a window.
+3. Collect `build/bin/davish-linux-amd64` and
+   `build/bin/davish-darwin-universal` in one directory. On a clean Linux
+   system, verify that `ldd davish-linux-amd64` reports a static executable
+   and that `./davish-linux-amd64 panel --x` reaches the panel usage message.
 
 4. Publish, with the signing seed in the environment:
 
    ```sh
    export DAVISH_PANEL_SIGNING_KEY=…   # base64 ML-DSA-65 seed, see below
-   PANEL_SKIP_CHANNEL=1 scripts/panel-release.sh 1.16.0-panel.1 /tmp/panel-artifacts/dist
+   PANEL_SKIP_CHANNEL=1 scripts/panel-release.sh 1.16.1-panel.4 /tmp/panel-artifacts/dist
    ```
 
    The script writes the manifest (`scripts/panel-manifest.mjs`), signs it
