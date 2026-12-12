@@ -1,0 +1,42 @@
+# The fork's extension point: every path the fork may add to upstream davish.
+#
+# scripts/fork-gate.sh admits a path only if the diff against the pinned
+# upstream commit reports it as ADDED and one of these globs matches it. One
+# glob per line, from the repository root; `*` also covers `/`, so
+# internal/panel/** is everything under internal/panel. Comments and blank lines
+# are ignored, and an empty list is a refusal, never a pass.
+#
+# This file is deliberately narrow. Everything the fork needs is new code in its
+# own namespace — the panel's entrypoint, its in-process transport, its
+# renderer, its packaging scripts and the gate itself. An upstream file is never
+# listed here: an edit to one is a merge conflict with every upstream release,
+# which is the debt this fork was rebuilt to shed.
+#
+# Changing this list is a scope decision. It lands on the base branch in its own
+# pull request, because a branch may not edit the check it has to pass.
+
+.github/fork-upstream.txt
+.github/fork-allowlist.txt
+.github/workflows/panel-ci.yml
+
+scripts/fork-gate.sh
+scripts/fork-gate.test.sh
+scripts/panel-build.sh
+scripts/panel-manifest.mjs
+scripts/panel-release.sh
+scripts/panel-channel.sh
+
+cmd/davish-panel/**
+cmd/panelsign/**
+
+internal/app/panel_host.go
+internal/app/panel_host_test.go
+internal/panel/**
+
+frontend/panel.html
+frontend/panel_embed.go
+frontend/panel_embed_stub.go
+frontend/vite.panel.config.ts
+frontend/src/panel/**
+
+test/panel/**

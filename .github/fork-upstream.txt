@@ -1,0 +1,3 @@
+url https://github.com/2hjaito/davish
+tag v1.16.2
+sha 6ccf356c5246ffe8c9da5314f8577829ebadccfb
