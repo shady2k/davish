@@ -34,7 +34,8 @@
     type UploadRequest,
   } from '../../lib/api/transfer'
   import { formatPct } from '../../lib/format'
-  import { t } from '../../lib/i18n'
+  import { lang, t } from '../../lib/i18n'
+  import { uploadSizeLimit } from '../../lib/i18n/panel'
   import { titled } from '../../lib/keys/bindings.svelte'
   import { useCommands } from '../../lib/keys/handlers.svelte'
   import { load, save } from '../../lib/stores/persist'
@@ -197,7 +198,12 @@
       )
       if (cwd === dir) reload()
     } catch (e) {
-      error = controller.signal.aborted ? t.transfers.canceled : t.errors[toUserError(e).code]
+      const code = toUserError(e).code
+      error = controller.signal.aborted
+        ? t.transfers.canceled
+        : code === 'FS_TOO_LARGE'
+          ? uploadSizeLimit[lang]
+          : t.errors[code]
     } finally {
       panelUpload = undefined
     }
