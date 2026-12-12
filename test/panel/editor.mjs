@@ -172,7 +172,8 @@ async function openEditor(t, { edit = true } = {}) {
            if (event.source !== frame.contentWindow || event.origin !== origin ||
                event.data?.type !== 'davish.panel.save-download') return;
            window.preparedDownload = event.data;
-           frame.contentWindow.postMessage({ type: 'davish.panel.download-result', outcome: 'saved' }, origin);
+           window.cancelPreparedDownload = () => frame.contentWindow.postMessage(
+             { type: 'davish.panel.download-result', outcome: 'cancelled' }, origin);
          });
        </script>`,
     );
@@ -209,7 +210,12 @@ async function openEditor(t, { edit = true } = {}) {
   const row = frame.getByRole("option", { name: /config.txt/ });
   if (!edit) {
     await row.click();
-    return { frame, page, expectedTicket: () => expectedTicket, receivedUpload: () => transferred };
+    return {
+      frame,
+      page,
+      expectedTicket: () => expectedTicket,
+      receivedUpload: () => transferred,
+    };
   }
   await row.dblclick();
   const editor = frame.locator(".cm-content");
@@ -308,26 +314,60 @@ test(
   },
 );
 
-test("embedded Files sends a download ticket and streams an upload above 1 MiB", { timeout: 30000 }, async (t) => {
-  const { frame, page, expectedTicket, receivedUpload } = await openEditor(t, { edit: false });
-  await frame.getByRole("button", { name: "Download" }).click();
+test("embedded Files hands a download ticket to its parent and handles cancellation", async (t) => {
+  const { frame, page, expectedTicket } = await openEditor(t, { edit: false });
+  const gets = [];
+  page.on("request", (request) => {
+    if (request.method() === "GET") gets.push(request.url());
+  });
+  const download = frame.getByRole("button", { name: "Download", exact: true });
+  await download.click();
   await page.waitForFunction(() => window.preparedDownload?.ticket);
   assert.deepEqual(await page.evaluate(() => window.preparedDownload), {
     type: "davish.panel.save-download",
     ticket: expectedTicket(),
   });
-
-  const bytes = Buffer.alloc(1536 * 1024, 97);
-  const picker = page.waitForEvent("filechooser");
-  await frame.getByRole("button", { name: "Upload" }).click();
-  const input = await picker;
-  const upload = page.waitForResponse((response) => response.url().endsWith("/FilesUpload"));
-  await input.setFiles({ name: "config.txt", mimeType: "text/plain", buffer: bytes });
-  const response = await upload;
-  assert.equal(response.ok(), true);
-  const updates = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
-  assert.ok(updates.some((update) => update.accepted > 0 && update.accepted < bytes.length));
-  assert.deepEqual(updates.at(-1), { done: true });
-  assert.equal(receivedUpload().length, bytes.length);
-  assert.equal(version(receivedUpload()), version(bytes));
+  const progress = frame.getByRole("status").filter({ hasText: /Downloading/ });
+  await progress.waitFor();
+  assert.equal(await download.isDisabled(), true);
+  await page.evaluate(() => window.cancelPreparedDownload());
+  await progress.waitFor({ state: "hidden" });
+  await download.click({ trial: true });
+  assert.deepEqual(gets, [], "the frame must leave fetching to the parent");
 });
+
+test(
+  "embedded Files streams an upload above 1 MiB",
+  { timeout: 30000 },
+  async (t) => {
+    const { frame, page, receivedUpload } = await openEditor(t, {
+      edit: false,
+    });
+    const bytes = Buffer.alloc(1536 * 1024, 97);
+    const picker = page.waitForEvent("filechooser");
+    await frame.getByRole("button", { name: "Upload" }).click();
+    const input = await picker;
+    const upload = page.waitForResponse((response) =>
+      response.url().endsWith("/FilesUpload"),
+    );
+    await input.setFiles({
+      name: "config.txt",
+      mimeType: "text/plain",
+      buffer: bytes,
+    });
+    const response = await upload;
+    assert.equal(response.ok(), true);
+    const updates = (await response.text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.ok(
+      updates.some(
+        (update) => update.accepted > 0 && update.accepted < bytes.length,
+      ),
+    );
+    assert.deepEqual(updates.at(-1), { done: true });
+    assert.equal(receivedUpload().length, bytes.length);
+    assert.equal(version(receivedUpload()), version(bytes));
+  },
+);
