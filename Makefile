@@ -1,4 +1,4 @@
-.PHONY: dev build panel-assets panel-linux panel-macos check lint test test-integration frontend-install sshd-up sshd-down sshd-keys bench
+.PHONY: dev build panel-assets panel-linux panel-macos check fork-check lint test test-integration frontend-install hooks sshd-up sshd-down sshd-keys bench
 
 FRONTEND := frontend
 COMPOSE  := docker compose -f test/sshd/compose.yml
@@ -29,6 +29,10 @@ bench:
 frontend-install:
 	cd $(FRONTEND) && npm ci
 
+# The fork boundary runs before a push, not after CI (docs/fork-boundary.md).
+hooks:
+	git config core.hooksPath .githooks
+
 lint:
 	go vet ./...
 	golangci-lint run
@@ -38,7 +42,13 @@ test:
 	go test -race ./...
 	cd $(FRONTEND) && npm run test
 
-check: lint test
+# The fork boundary first: it fails in seconds, before lint and the test suite
+# (docs/fork-boundary.md). The rules come from origin/main, so a branch cannot
+# widen the boundary it has to pass.
+fork-check:
+	scripts/fork-gate.sh --trusted-base origin/main
+
+check: fork-check lint test
 
 # One package at a time: the conn tests restart the shared sshd container,
 # which would drop the connections of packages running alongside.

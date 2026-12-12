@@ -1,4 +1,10 @@
-/docs/milestones/        @shady2k
-/.githooks/backlog-gate/ @shady2k
-/.github/CODEOWNERS      @shady2k
-/.github/workflows/      @shady2k
+# The fork boundary's own rules: a pull request cannot widen the boundary it has
+# to pass (docs/fork-boundary.md). CI reads them from origin/main.
+/.github/CODEOWNERS        @shady2k
+/.github/workflows/        @shady2k
+/.github/fork-upstream.txt @shady2k
+/Makefile                  @shady2k
+/fork-allowlist.txt        @shady2k
+/fork-baseline.txt         @shady2k
+/scripts/fork-gate.sh      @shady2k
+/.githooks/                @shady2k

@@ -1,0 +1,64 @@
+# The davish fork's extension point.
+#
+# Every path a change to this fork touches must match one glob here, or be a
+# path frozen in fork-baseline.txt, or `scripts/fork-gate.sh` refuses the push
+# and fails CI. An upstream module (internal/docker, internal/fs, internal/nginx,
+# ...) is deliberately absent: the fork stays mergeable with upstream only while
+# its product code lives in one place.
+#
+# A glob is matched against the whole path, case-sensitively. `*` also matches
+# `/`, so `internal/conn/**` covers the module's files at any depth.
+#
+# Adding a line here is a scope decision, not a bug fix: the file is under
+# CODEOWNERS and CI reads it from origin/main, so a pull request cannot widen
+# its own boundary.
+
+# The one extension point: the transport the launcher supplies, and the frame
+# that mounts an upstream module over it.
+internal/conn/**
+internal/panel/**
+panel.go
+main_panel.go
+main.go
+
+# The panel component's release tooling and the build glue it needs to exist.
+scripts/panel-*
+cmd/panelsign/**
+Makefile
+CHANGELOG.md
+CHANGELOG.en.md
+
+# The panel's own frontend: the frame document, its bridge client, its theme and
+# its words. Upstream has no counterpart for any of these; the applets they
+# mount are upstream files and are not listed.
+frontend/panel.html
+frontend/package.json
+frontend/vite.config.ts
+frontend/src/panel.ts
+frontend/src/panelTheme.ts
+frontend/src/panelTheme.test.ts
+frontend/src/Panel.svelte
+frontend/src/lib/api/panel.ts
+frontend/src/lib/api/panel-download.ts
+frontend/src/lib/api/panel-upload.ts
+frontend/src/lib/api/panel.test.ts
+frontend/src/lib/i18n/panel.ts
+frontend/src/lib/stores/metrics.panel.test.ts
+frontend/src/apps/logs/stream.test.ts
+frontend/src/lib/wm/titleBar.test.ts
+
+# The panel's documents and the harness that drives the real child process.
+docs/panel*.md
+docs/panel-bridge.schema.json
+docs/decisions/host-transport-capabilities.md
+docs/fork-boundary.md
+test/panel/**
+
+# The boundary itself. The gate, its lists and the hooks that run it.
+scripts/fork-gate.sh
+fork-allowlist.txt
+fork-baseline.txt
+.github/fork-upstream.txt
+.github/CODEOWNERS
+.github/workflows/ci.yml
+.githooks/**

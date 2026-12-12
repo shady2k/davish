@@ -1,0 +1,9 @@
+# The upstream release the fork's boundary is measured against.
+#
+# `sha` is the commit the annotated tag peels to, and it is what the gate
+# compares: a tag can be moved or re-pushed, a commit hash cannot. When a new
+# upstream release becomes the base, a human verifies the release, updates all
+# three lines, and the fork-baseline shrinks with the merge that follows.
+url https://github.com/2hjaito/davish
+tag v1.16.1
+sha b3de62132057f7e80e146efca9d65ce681962da0

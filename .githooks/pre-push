@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#
+# The fork boundary, before a push instead of after CI: seconds, and the same
+# script CI runs (scripts/fork-gate.sh). Enable the hooks once per checkout:
+#
+#     make hooks
+#
+set -euo pipefail
+
+root=$(git rev-parse --show-toplevel)
+exec "$root/scripts/fork-gate.sh" --root "$root"
