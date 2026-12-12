@@ -31,6 +31,7 @@ func (f Failure) Error() string { return string(f) }
 type bridgeRequest struct {
 	Op   string `json:"op"`
 	ID   uint32 `json:"id"`
+	Kind string `json:"kind,omitempty"`
 	Args any    `json:"args,omitempty"`
 }
 
@@ -165,6 +166,10 @@ func (b *Bridge) send(ctx context.Context, req bridgeRequest) error {
 }
 
 func (b *Bridge) request(ctx context.Context, op string, args any) ([]byte, error) {
+	return b.exchange(ctx, bridgeRequest{Op: op, Args: args})
+}
+
+func (b *Bridge) exchange(ctx context.Context, req bridgeRequest) ([]byte, error) {
 	reply := make(chan []byte, 1)
 	b.mu.Lock()
 	b.next++
@@ -181,13 +186,17 @@ func (b *Bridge) request(ctx context.Context, op string, args any) ([]byte, erro
 		delete(b.pending, id)
 		b.mu.Unlock()
 	}()
-	if err := b.send(ctx, bridgeRequest{Op: op, ID: id, Args: args}); err != nil {
+	req.ID = id
+	if err := b.send(ctx, req); err != nil {
 		return nil, err
 	}
 	select {
 	case <-ctx.Done():
-		if op == "exec" {
+		switch req.Op {
+		case "exec":
 			_ = b.send(context.WithoutCancel(ctx), bridgeRequest{Op: "exec.cancel", ID: id})
+		case "stream.open":
+			_ = b.send(context.WithoutCancel(ctx), bridgeRequest{Op: "stream.cancel", ID: id})
 		}
 		return nil, ctx.Err()
 	case frame := <-reply:
