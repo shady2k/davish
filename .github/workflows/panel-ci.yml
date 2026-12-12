@@ -1,0 +1,115 @@
+name: panel-ci
+
+# The two jobs this fork needs and upstream's ci.yml does not run: the boundary
+# against upstream, and later the panel's own tests.
+#
+# `fork-boundary` measures the whole delta between the pinned upstream commit and
+# this tree (scripts/fork-gate.sh) and runs the gate's fixtures. It is the job
+# that keeps the fork mergeable: the panel may only add files inside the
+# extension point in .github/fork-allowlist.txt, so a pull request that edits an
+# upstream module, renames one, deletes one, copies one into internal/panel or
+# weakens the gate itself turns red here.
+
+on:
+  pull_request:
+  push:
+    branches: [main, clean-v1.16.2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panel-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fork-boundary:
+    name: fork boundary against upstream
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EVENT: ${{ github.event_name }}
+      PR_BASE_REF: ${{ github.base_ref }}
+      PUSHED_REF: ${{ github.ref_name }}
+      PUSHED_BEFORE: ${{ github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The pin is a commit, and it is evidence of upstream only while the
+          # history that reaches it is here.
+          fetch-depth: 0
+
+      - name: the tree is upstream plus new files, and nothing else
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # The trusted base: the rules come from it, not from the tree on trial.
+          # A pull request is measured against the branch it targets. A push is
+          # measured against the tip it replaced in the same branch, which is
+          # what the push actually adds on top of; it is never substituted by
+          # another branch, because that is how `main` quietly became the base for
+          # a push to `clean-v1.16.2` and the tree ended up grading itself.
+          base=""
+          if [ "$EVENT" = "pull_request" ]; then
+            base="origin/$PR_BASE_REF"
+            git fetch --no-tags origin "+refs/heads/$PR_BASE_REF:refs/remotes/origin/$PR_BASE_REF"
+          else
+            case "$PUSHED_BEFORE" in
+            "" | 0000000000000000000000000000000000000000)
+              # A new branch has no previous tip, so the only reference it can
+              # have is the bootstrap: it must start at the pinned upstream
+              # commit and carry the gate files and nothing else. That rule is
+              # the gate's, not this step's, so the tree's own pin is passed to
+              # it — and a tree that does not start there fails.
+              if [ ! -f .github/fork-upstream.txt ]; then
+                echo "::error::$PUSHED_REF is new and carries no pin, so there is nothing to measure it against"
+                exit 2
+              fi
+              base=$(sed -n 's/^sha //p' .github/fork-upstream.txt)
+              echo "::notice::$PUSHED_REF is new: only the bootstrap is admissible, so the base is the pinned upstream commit $base"
+              ;;
+            *) base="$PUSHED_BEFORE" ;;
+            esac
+          fi
+
+          if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+            echo "::error::$base is not in this checkout, so the boundary cannot be measured against it"
+            exit 2
+          fi
+
+          # The gate's own copy, taken from the base, so that a branch which
+          # edits the script, the allowlist, the pin or the workflow it has to
+          # satisfy is judged by the copy it cannot touch. When the base carries
+          # no script, that is the commit introducing the gate and the gate
+          # applies its own bootstrap rule — out loud, never silently.
+          if git cat-file -e "$base:scripts/fork-gate.sh" 2>/dev/null; then
+            gate="$RUNNER_TEMP/fork-gate-trusted.sh"
+            git show "$base:scripts/fork-gate.sh" >"$gate"
+            sh "$gate" --trusted-base "$base"
+          else
+            sh scripts/fork-gate.sh --trusted-base "$base"
+          fi
+
+      - name: the gate refuses what it must refuse
+        shell: bash
+        run: sh scripts/fork-gate.test.sh
+
+  # The skeleton of the panel's own job: the pull request that adds the panel
+  # fills this in with its build, scripts/panel-* and test/panel, and until then
+  # it proves the tree still compiles, so a red here means the branch and not the
+  # skeleton.
+  panel:
+    name: panel builds
+    needs: fork-boundary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: go build
+        run: go build ./internal/...
