@@ -2,23 +2,18 @@
 #
 # The davish fork's boundary against upstream.
 #
-# The fork adds an embedded Server Panel to a product upstream does not have,
-# and it has to keep merging cleanly with every upstream release. So the fork
-# extends the product by ADDING files inside one narrow extension point and by
-# touching nothing upstream wrote. This script is what proves it: it measures
-# the whole delta between the pinned upstream commit and HEAD.
+# The fork adds an embedded Server Panel to a product upstream does not have, and
+# it has to keep merging cleanly with every upstream release. So the fork extends
+# the product by ADDING files inside one narrow extension point and by touching
+# nothing upstream wrote. This script is what checks that.
 #
-#     git diff --name-status -z -M -C --find-copies-harder <pin> HEAD
+# It measures the whole delta between the pinned upstream commit and HEAD and
+# admits only additions (A) whose path matches a glob in
+# .github/fork-allowlist.txt. A modification, a deletion or a type change fails
+# with the path and what to do about it. A second pass runs git's rename and copy
+# detection and refuses any R or C record that comes back.
 #
-# Every record must be an addition (A) whose path matches a glob in
-# .github/fork-allowlist.txt. A modification, a deletion, a type change, a
-# rename or a copy fails with the path and what to do about it. A rename or a
-# copy names both of its paths, because upstream code must not leave the
-# boundary by being moved nor enter it by being copied in, and copies are why
-# the diff runs with --find-copies-harder: without it, copying an upstream
-# module into internal/panel would read as a harmless addition.
-#
-# The pin is a commit, never a tag. A tag can move, and the boundary is only
+# The pin is a commit, never a tag. A tag can move, and a boundary is only
 # meaningful against the exact release tree it was drawn on.
 #
 # Usage:
@@ -26,36 +21,53 @@
 #   scripts/fork-gate.sh --trusted-base R   take the rules from git ref R
 #   scripts/fork-gate.sh --no-fetch         never reach the network
 #
-# With --trusted-base (CI passes the base branch) the script, the allowlist and
-# the pin come from that ref and not from the tree being checked: CI runs the
-# trusted copy of the script, and the tree's scripts/fork-gate.sh,
-# .github/fork-allowlist.txt, .github/fork-upstream.txt and
-# .github/workflows/panel-ci.yml must be byte-identical to the trusted ones. A
-# branch therefore cannot weaken, empty or widen the check it has to pass.
-#
-# Two situations are not a weakened check but an honest bootstrap, and both say
-# so on stdout before anything is measured:
-#
-#   * the trusted ref carries no pin at all. That is the window in which the
-#     gate itself is being introduced — the first commit of the fork, on a clean
-#     upstream tree — so there is no earlier gate to trust and the tree's own
-#     pin and allowlist are what is measured. It says so on stdout, naming the
-#     commit it could not trust, because this is the one run that has to be read
-#     by a person rather than believed.
-#   * a gate file the trusted ref does not carry yet (the workflow, typically)
-#     is added by the tree. The run is still governed by the trusted script,
-#     allowlist and pin, so this decides nothing about whether the tree passes.
-#
 # Exit codes: 0 the tree is inside the boundary, 1 a boundary violation, 2 the
-# gate cannot answer — bad usage, or a pin it cannot resolve. There is no flag
-# that turns a violation into a pass.
+# gate cannot answer — bad usage, or a diff or a pin it cannot resolve. There is
+# no flag that turns a violation into a pass.
+#
+# WHAT THIS DOES NOT PROVE. Rename and copy detection (git diff -M -C
+# --find-copies-harder) compares file contents heuristically and reports what it
+# recognises. So this gate proves that no upstream file is modified, deleted,
+# renamed or type-changed, and that no upstream module was copied into the
+# extension point in full. It does NOT prove that no fragment of upstream code
+# was pasted into a new file: the first forty lines of internal/app/app.go in a
+# new file under internal/panel is an A, and the gate admits it if the path is
+# allowlisted. The "not even fragments" half of the invariant rests on the
+# allowlist being narrow and on review, not on this script — a similarity
+# heuristic that decides here would be a worse copy of that review, and once it
+# is believed, every miss is a silent breach.
+#
+# The heuristic is blunt in the other direction too: an added file with no content
+# is a copy of every empty upstream file at once, and is refused as one. That is
+# the safe direction to be wrong in, and the message names both paths.
+#
+# With --trusted-base (CI passes the base of a pull request, or the previous tip
+# of the branch a push replaces) the script, the allowlist and the pin come from
+# that ref and not from the tree being checked: CI runs the trusted copy of the
+# script, and the tree's scripts/fork-gate.sh, .github/fork-allowlist.txt,
+# .github/fork-upstream.txt and .github/workflows/panel-ci.yml must be
+# byte-identical to the trusted ones. A branch therefore cannot weaken, empty or
+# widen the check it has to pass.
+#
+# One situation is not a weakened check but the bootstrap, and it is allowed in
+# exactly one shape: the base carries NO gate file at all — no pin, no allowlist,
+# no script — it is the pinned upstream commit itself, and the tree adds the gate
+# files and nothing else. That is the commit introducing the gate onto a clean
+# upstream tree, and the only run where the tree's own pin and allowlist are what
+# is measured. Any other base without a gate fails, and so does a bootstrap tree
+# that brings one more file: otherwise a branch would name its own rules after
+# its first commit and then use them. The bootstrap says so on stderr, because it
+# is the one run a person has to read rather than believe.
+#
+# Paths are read from the line form and never from the NUL stream. With -z off,
+# git quotes and escapes any path holding a control character, a quote or a
+# backslash, so a record is one line and the tab is always the separator; a
+# quoted path is refused rather than decoded, because a name this script decodes
+# differently from git is a path nobody checked, and a newline in a name is
+# exactly what turns one record into two.
 #
 # POSIX sh on purpose: the fork is built on macOS, whose /bin/sh is bash 3.2 and
 # whose /bin/bash is no newer, so nothing here may need bash 4.
-#
-# git's -z stream is split on NUL and then on newlines, which no path in the
-# trees we check contains; a path that does is refused as unparseable rather
-# than guessed at.
 
 set -eu
 
@@ -66,12 +78,18 @@ pin_path=.github/fork-upstream.txt
 allowlist_path=.github/fork-allowlist.txt
 gate_path=scripts/fork-gate.sh
 workflow_path=.github/workflows/panel-ci.yml
+test_path=scripts/fork-gate.test.sh
+
+# The files the gate itself consists of. The bootstrap admits these and nothing
+# else: it is the commit that introduces the gate, not a second commit that uses
+# one.
+gate_files="$pin_path $allowlist_path $gate_path $test_path $workflow_path"
 
 trusted_base=""
 may_fetch=1
 
 usage() {
-	sed -n '3,58p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '3,/^# Exit codes/p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -79,8 +97,8 @@ die() {
 	exit 2
 }
 
-# refuse <headline>, the explanation on stdin. Usage violations exit 2; this is
-# for the tree, which is exit 1.
+# refuse <headline>, the explanation on stdin. Usage and environment problems
+# exit 2; this is for the tree, which is exit 1.
 refuse() {
 	printf '\nfork-gate: %s\n\n' "$1" >&2
 	sed 's/^/  /' >&2
@@ -127,9 +145,14 @@ load_trusted() {
 }
 
 trusted_active=0
+bootstrap=0
+base_commit=""
 if [ -n "$trusted_base" ]; then
+	# No fallback: a base that does not resolve is an error, never a guess at
+	# another ref. CI has to fetch the base it is measuring against.
 	git_at rev-parse --verify --quiet "$trusted_base^{commit}" >/dev/null ||
-		die "the trusted base $trusted_base is not in this repository; fetch it (CI needs the base branch) or drop --trusted-base"
+		die "the trusted base $trusted_base is not in this repository; fetch it, there is no fallback to another ref"
+	base_commit=$(git_at rev-parse --verify "$trusted_base^{commit}")
 
 	trusted_pin=$tmp/trusted-pin.txt
 	trusted_allowlist=$tmp/trusted-allowlist.txt
@@ -142,7 +165,7 @@ if [ -n "$trusted_base" ]; then
 		if [ "${FORK_GATE_TRUSTED:-0}" != 1 ]; then
 			# Run the trusted logic, not the tree's: a pull request must not
 			# decide what is measured. The copy lives in the git directory,
-			# outside the working tree a pull request can change.
+			# outside the working tree a commit can change.
 			common=$(git_at rev-parse --git-common-dir)
 			case $common in /*) ;; *) common=$root/$common ;; esac
 			cp "$trusted_gate" "$common/fork-gate-trusted.sh"
@@ -155,12 +178,26 @@ if [ -n "$trusted_base" ]; then
 		pin_file=$trusted_pin
 		allowlist=$trusted_allowlist
 	else
-		# Bootstrap: the base carries no gate at all, so the tree's own rules are
-		# the only ones that exist yet. Said out loud, never silent.
+		# A base without a pin. That is either the bootstrap (the base is the
+		# clean upstream commit) or an error, and which one it is decided
+		# below, once the pin is read. A base carrying part of the gate is
+		# neither, so it stops here.
+		for f in "$allowlist_path" "$gate_path"; do
+			if git_at cat-file -e "$trusted_base:$f" 2>/dev/null; then
+				refuse "$trusted_base carries $f but no $pin_path" <<EOF
+A base that carries part of the gate and not the pin is neither a tree with a
+gate to trust nor the clean upstream commit to bootstrap from, so there is
+nothing here to measure against.
+
+  base  $trusted_base
+  has   $f
+  wants $pin_path
+EOF
+			fi
+		done
+		bootstrap=1
 		pin_file=$root/$pin_path
 		allowlist=$root/$allowlist_path
-		printf 'fork-gate: bootstrap — %s (%.12s) carries no %s, so the gate is arriving with this tree and its own pin and allowlist are what is measured. Every run after this one takes them from the base again.\n' \
-			"$trusted_base" "$(git_at rev-parse --verify "$trusted_base^{commit}")" "$pin_path"
 	fi
 else
 	pin_file=$root/$pin_path
@@ -189,8 +226,8 @@ done <"$pin_file"
 [ -n "$pin_tag" ] || die "$pin_file has no 'tag' line"
 [ -n "$pin_sha" ] || die "$pin_file has no 'sha' line"
 
-# The sha is spliced into git commands, so it is exactly a commit id and
-# nothing that could be read as an option or a revision expression.
+# The sha is spliced into git commands, so it is exactly a commit id and nothing
+# that could be read as an option or a revision expression.
 case $pin_sha in
 *[!0123456789abcdef]*) die "$pin_file: the sha is not lower-case hex: $pin_sha" ;;
 esac
@@ -209,6 +246,26 @@ if ! git_at cat-file -e "$pin_sha^{commit}" 2>/dev/null; then
 	peeled=$(git_at rev-parse 'FETCH_HEAD^{commit}')
 	[ "$peeled" = "$pin_sha" ] ||
 		die "upstream $pin_tag now peels to $peeled but the fork pins $pin_sha; a moved tag is not a new release — verify the release, then update $pin_path in its own commit"
+fi
+
+# The bootstrap is one shape and no other: no gate in the base, and the base is
+# the pinned upstream commit itself.
+if [ "$bootstrap" = 1 ]; then
+	if [ "$base_commit" != "$pin_sha" ]; then
+		refuse "$trusted_base carries no gate and is not the pinned upstream commit" <<EOF
+A base without a gate can be one thing only: the clean upstream commit the gate
+is being introduced onto. Any other base would let a branch name its own rules
+after its first commit, which is the hole this rule closes.
+
+  base  $trusted_base -> $base_commit
+  pin   $pin_sha ($pin_tag)
+
+Land the gate on the base branch first and measure this tree against that, or
+point --trusted-base at the pinned commit itself. There is no fallback.
+EOF
+	fi
+	printf 'fork-gate: bootstrap — %s (%.12s) carries no gate and is the pinned upstream commit, so this run measures the gate files this tree adds and nothing else\n' \
+		"$trusted_base" "$base_commit" >&2
 fi
 
 # The tree's copies of the gate are the trusted ones, or they are the check
@@ -244,6 +301,13 @@ done <"$allowlist"
 [ "$entries" -gt 0 ] ||
 	die "$allowlist has no path globs; an empty allowlist admits nothing and is never a way to pass"
 
+is_gate_file() {
+	for f in $gate_files; do
+		[ "$f" = "$1" ] && return 0
+	done
+	return 1
+}
+
 matches_allowlist() {
 	while IFS= read -r glob; do
 		glob=${glob%"$cr"}
@@ -267,24 +331,85 @@ Rebase onto $pin_tag; do not rewrite or graft away the upstream commits.
 EOF
 fi
 
-git_at diff --name-status -z -M -C --find-copies-harder "$pin_sha" HEAD |
-	tr '\0' '\n' >"$tmp/diff" ||
-	die "could not diff $pin_sha..HEAD"
+# git diff writes to a file and its status is checked on its own: read through a
+# pipeline, a failed diff would look like an empty one and the gate would report
+# a clean tree it never saw.
+diff_to() {
+	diff_out=$1
+	shift
+	if ! git_at -c core.quotepath=false diff "$@" >"$diff_out" 2>"$tmp/diff-error"; then
+		printf 'fork-gate: git diff %s failed; the boundary cannot be measured:\n' "$*" >&2
+		sed 's/^/  /' "$tmp/diff-error" >&2
+		exit 2
+	fi
+}
+
+# Pass one: renames and copies, which are what rename detection finds and which
+# the pass after this one would see as their parts. It runs first so a moved file
+# is reported as a move and not as a deletion.
+diff_to "$tmp/moves" --name-status -M -C --find-copies-harder "$pin_sha" HEAD
+while IFS= read -r line; do
+	[ -n "$line" ] || continue
+	status=${line%%"$tab"*}
+	case $status in
+	R[0-9]*) what="a rename" ;;
+	C[0-9]*) what="a copy" ;;
+	*) continue ;;
+	esac
+	refuse "$what: $(printf '%s' "$line" | tr '\t' ' ')" <<EOF
+Rename and copy detection is a similarity heuristic, and the gate refuses what
+it finds rather than trusting it to be complete: upstream code must not leave the
+boundary by being moved, and a full copy of an upstream module is that module
+edited under a new name — the next upstream release changes the original and the
+copy keeps the old behaviour silently, out of sight of any diff.
+
+Keep the upstream file where upstream keeps it, and write what the fork needs as
+its own code rather than as upstream's under another name.
+EOF
+done <"$tmp/moves"
+
+# Pass two: every record is exactly (status, path), because renames are off.
+diff_to "$tmp/changes" --name-status --no-renames "$pin_sha" HEAD
 
 added=0
-while IFS= read -r status; do
+while IFS= read -r line; do
+	[ -n "$line" ] || continue
+	status=${line%%"$tab"*}
+	path=${line#*"$tab"}
+	[ "$path" != "$line" ] || die "unparseable record from git diff: $line"
 	case $status in
-	A | M | D | T) paths=1 ;;
-	R[0-9]* | C[0-9]*) paths=2 ;;
-	*) die "unparseable record from git diff: $status (a path with a newline is not supported)" ;;
+	A | M | D | T) ;;
+	*) die "unparseable record from git diff: $line" ;;
 	esac
 
-	IFS= read -r p1 || die "git diff ended after $status without a path"
+	case $path in
+	'"'*)
+		refuse "the diff reports a quoted path: $path" <<EOF
+With -z off, git quotes and escapes a path that holds a control character — a
+newline, a carriage return, a tab — a quote or a backslash. This gate refuses
+such a path instead of decoding it: a name it decodes one way while git reads
+another is a path nobody checked, and a newline in a name is exactly what turns
+one record into two.
+
+If the file is the fork's own, give it a plain ASCII name.
+EOF
+		;;
+	esac
 
 	case $status in
 	A)
-		if ! matches_allowlist "$p1"; then
-			refuse "$p1 is a new path outside the fork's extension point" <<EOF
+		if [ "$bootstrap" = 1 ] && ! is_gate_file "$path"; then
+			refuse "$path is not part of the gate, and this is the bootstrap" <<EOF
+A base without a gate can only bootstrap the commit that introduces the gate
+itself. A tree that also brings work of its own is the case the rule exists to
+refuse: with no trusted rules on the base, that tree would be measuring itself
+against an allowlist it brought.
+
+Land the gate first, then open the branch that uses it.
+EOF
+		fi
+		if ! matches_allowlist "$path"; then
+			refuse "$path is a new path outside the fork's extension point" <<EOF
 New files are the only way this fork extends davish, and only inside the
 allowlist in $allowlist_path. Everything else stays as upstream wrote it, so
 that the next upstream release merges without a conflict.
@@ -297,7 +422,7 @@ EOF
 		added=$((added + 1))
 		;;
 	M)
-		refuse "$p1 is modified" <<EOF
+		refuse "$path is modified" <<EOF
 Upstream wrote this file. Every upstream release will fight the edit and the
 next merge will be a conflict here, which is exactly what this fork exists to
 avoid.
@@ -311,7 +436,7 @@ the owner's scope decision, not a pull request's.
 EOF
 		;;
 	D)
-		refuse "$p1 is deleted" <<EOF
+		refuse "$path is deleted" <<EOF
 Deleting a file upstream ships is a change to upstream like any other, and the
 next release puts it back in the middle of a merge.
 
@@ -320,7 +445,7 @@ it from the extension point.
 EOF
 		;;
 	T)
-		refuse "$p1 changed type" <<EOF
+		refuse "$path changed type" <<EOF
 git reports that the path changed between a regular file, a symlink and a
 submodule. That is an upstream file rewritten in place, whatever the content
 looks like.
@@ -328,28 +453,8 @@ looks like.
 Keep it as upstream has it; the fork's own files go in the extension point.
 EOF
 		;;
-	R*)
-		IFS= read -r p2 || die "git diff ended after $status without its second path"
-		refuse "$p1 -> $p2 is a rename" <<EOF
-Upstream code cannot leave the boundary by being moved, and the path it lands on
-is not a new file: both ends of a rename are measured.
-
-Keep the upstream file where upstream keeps it, and write the file the fork
-needs as its own code rather than as upstream's under a new name.
-EOF
-		;;
-	C*)
-		IFS= read -r p2 || die "git diff ended after $status without its second path"
-		refuse "$p2 is a copy of $p1" <<EOF
-A copy of an upstream module is that module edited under a new name, and it
-breaks the same way: the next upstream release changes $p1 and the copy keeps
-the old behaviour silently, out of sight of any diff.
-
-The extension point is code written for the panel, not a fork of upstream's.
-EOF
-		;;
 	esac
-done <"$tmp/diff"
+done <"$tmp/changes"
 
 printf 'fork-gate: inside the boundary — upstream %s (%.12s) .. HEAD (%.12s): %s new path(s), all in the extension point\n' \
 	"$pin_tag" "$pin_sha" "$head" "$added"

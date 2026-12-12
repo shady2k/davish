@@ -152,7 +152,7 @@ install_gate "$dir"
 git -C "$dir" mv internal/app/app.go internal/app/app_fork.go
 commit_all "$dir" "rename an upstream file"
 ci_run "$dir" trusted
-check "c. renames an upstream file" 1 "internal/app/app.go -> internal/app/app_fork.go is a rename"
+check "c. renames an upstream file" 1 "a rename: R100 internal/app/app.go internal/app/app_fork.go"
 
 # (d) an upstream module is copied into the extension point. Without
 # --find-copies-harder git would call this a plain addition and the gate would
@@ -163,7 +163,7 @@ mkdir -p "$dir/internal/panel"
 cp "$dir/internal/app/app.go" "$dir/internal/panel/app.go"
 commit_all "$dir" "copy an upstream module into the extension point"
 ci_run "$dir" trusted
-check "d. copies an upstream module" 1 "internal/panel/app.go is a copy of internal/app/app.go"
+check "d. copies an upstream module" 1 "a copy: C100 internal/app/app.go internal/panel/app.go"
 
 # (e) the branch widens its own allowlist.
 new_fixture
@@ -232,21 +232,60 @@ check "k1. a widened list is a modification" 1 " is modified"
 local_run "$dir" trusted
 check "k2. --trusted-base refuses its own gate" 1 ".github/fork-allowlist.txt differs from trusted"
 
-# (l1) the bootstrap: the base ref carries no gate, which is the one run where
-# the tree's own pin and allowlist are measured. It says so.
+# (l1) the bootstrap: no gate on the base and the base is the pin itself, which
+# is the one run where the tree's own pin and allowlist are measured. It says so
+# on stderr, and it admits the gate's files and nothing else.
 new_fixture
-git -C "$dir" update-ref refs/heads/clean "$pin_sha"
+git -C "$dir" update-ref refs/heads/pin "$pin_sha"
 install_gate "$dir"
-local_run "$dir" clean
-check "l1. bootstrap on a base without a gate" 0 "bootstrap"
+local_run "$dir" pin
+check "l1. bootstrap on the pinned commit" 0 "bootstrap"
 
-# (l2) a tree with no pin at all: nothing to measure the boundary against.
+# (l2) the same tree, bootstrapped from a base that is not the pin: refused.
+new_fixture
+printf '\n<!-- a base that is not the pin -->\n' >>"$dir/README.md"
+commit_all "$dir" "a base of our own"
+git -C "$dir" update-ref refs/heads/not-pin HEAD
+install_gate "$dir"
+local_run "$dir" not-pin
+check "l2. a base without a gate that is not the pin" 1 "carries no gate and is not the pinned upstream commit"
+
+# (l3) the reproduction from the review: the gate lands first, then a second
+# commit widens the allowlist and adds a file it licenses. The bootstrap covers
+# the commit introducing the gate, not a branch that keeps using one.
+new_fixture
+git -C "$dir" update-ref refs/heads/pin "$pin_sha"
+install_gate "$dir"
+printf 'internal/app/**\n' >>"$dir/.github/fork-allowlist.txt"
+printf 'package app\n' >"$dir/internal/app/evil.go"
+commit_all "$dir" "widen the list and use it, after the gate"
+local_run "$dir" pin
+check "l3. the bootstrap admits the gate only" 1 "internal/app/evil.go"
+
+# (l4) a base that carries part of the gate and not the pin is neither shape.
+new_fixture
+mkdir -p "$dir/.github"
+cp "$allowlist_file" "$dir/.github/fork-allowlist.txt"
+commit_all "$dir" "part of the gate"
+git -C "$dir" update-ref refs/heads/part HEAD
+install_gate "$dir"
+local_run "$dir" part
+check "l4. a base with part of the gate" 1 "carries .github/fork-allowlist.txt but no .github/fork-upstream.txt"
+
+# (l5) --trusted-base on a ref that does not exist: an error, never a fallback to
+# another ref.
+new_fixture
+install_gate "$dir"
+local_run "$dir" no-such-ref
+check "l5. an unresolvable trusted base" 2 "is not in this repository; fetch it"
+
+# (l6) a tree with no pin at all: nothing to measure the boundary against.
 new_fixture
 install_gate "$dir"
 git -C "$dir" rm -q .github/fork-upstream.txt
 commit_all "$dir" "drop the pin"
 ci_run "$dir" ""
-check "l2. the pin is missing" 2 "the upstream pin is missing"
+check "l6. the pin is missing" 2 "the upstream pin is missing"
 
 # (m) the workflow is behind the gate too, when the branch carries it.
 if [ -f "$workflow_file" ]; then
@@ -260,6 +299,33 @@ else
 	printf 'skip m. substitutes the workflow — this branch carries no %s\n' \
 		".github/workflows/panel-ci.yml"
 fi
+
+# (n) git diff itself fails: the pinned commit is a commit object whose tree is
+# not in the repository. Read through a pipeline this would look like an empty
+# diff, and an empty diff is a clean tree.
+new_fixture
+install_gate "$dir"
+broken=$(printf 'tree %s\nauthor gate <gate@example.invalid> 0 +0000\ncommitter gate <gate@example.invalid> 0 +0000\n\nno tree\n' \
+	0000000000000000000000000000000000000000 |
+	git -C "$dir" hash-object -t commit -w --stdin)
+sed "s/^sha .*/sha $broken/" "$pin_file" >"$dir/.github/fork-upstream.txt"
+git -C "$dir" add -A
+broken_tree=$(git -C "$dir" write-tree)
+broken_head=$(git -C "$dir" commit-tree "$broken_tree" -p "$broken" -m "a base whose tree is not there")
+git -C "$dir" update-ref refs/heads/work "$broken_head"
+ci_run "$dir" ""
+check "n. git diff fails" 2 "failed; the boundary cannot be measured"
+
+# (o) a path with a newline in its name, inside the extension point and admitted
+# by a widened glob would otherwise split one record into two additions.
+new_fixture
+install_gate "$dir"
+injected=$(printf 'internal/panel/x\nA\ninternal/panel/y')
+mkdir -p "$dir/$(dirname "$injected")"
+printf 'the fork wrote this\n' >"$dir/$injected"
+commit_all "$dir" "a name with a newline"
+ci_run "$dir" trusted
+check "o. a path with a newline" 1 "reports a quoted path"
 
 printf '\nfork-gate.test: %s case(s) passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
