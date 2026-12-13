@@ -5,6 +5,7 @@ import '../lib/styles/tokens.css'
 import '../lib/styles/reset.css'
 import '../lib/styles/glass.css'
 import '../lib/styles/controls.css'
+import './theme.css'
 
 import { mount } from 'svelte'
 import { installBindings, serverView, type Bootstrap } from './bindings'
