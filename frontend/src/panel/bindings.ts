@@ -118,9 +118,14 @@ export function installBindings(boot: Bootstrap) {
       searches.set(token, controller)
       try {
         const response = await request('FilesSearch', [serverID, query, token], controller.signal)
-        return (await response.json()) as unknown
+        const result: unknown = await response.json()
+        controller.signal.throwIfAborted()
+        return result
+      } catch (error) {
+        if (controller.signal.aborted) throw { code: 'search_stopped' }
+        throw error
       } finally {
-        searches.delete(token)
+        if (searches.get(token) === controller) searches.delete(token)
       }
     },
     FilesCancelSearch(token: string) {

@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { installBindings } from './bindings'
 import { EventsOn } from './runtime'
 import { toUserError } from './errors'
+import { t } from '../lib/i18n'
 
 function setup(
   event: string,
@@ -140,7 +141,9 @@ it('cancels the active Files search request through its original token', async (
     { dir: '/fixture', mode: 'name', query: 'notes' },
     'search',
   )
-  const cancelled = expect(search).rejects.toMatchObject({ name: 'AbortError' })
+  const cancelled = expect(
+    search.catch((error: unknown) => toUserError(error).message),
+  ).resolves.toBe(t.files.searchStopped)
   await app.FilesCancelSearch('search')
   await cancelled
 })

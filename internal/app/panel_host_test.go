@@ -274,8 +274,11 @@ func TestPanelFilesForwardsSearchAndVersionedRemoval(t *testing.T) {
 			}}
 		case "file.remove":
 			var args struct{ Path, Version string }
-			if err := json.Unmarshal(req.Args, &args); err != nil || args.Path != "/fixture/notes.txt" || args.Version != strings.Repeat("a", 64) {
+			if err := json.Unmarshal(req.Args, &args); err != nil || (args.Path != "/fixture/notes.txt" && args.Path != "/fixture/locked.txt") || args.Version != strings.Repeat("a", 64) {
 				t.Errorf("remove args = %+v, %v", args, err)
+			}
+			if args.Path == "/fixture/locked.txt" {
+				return map[string]any{"op": req.Op, "error": "permission_denied"}
 			}
 			return map[string]any{"op": req.Op, "error": "version_conflict"}
 		default:
@@ -291,6 +294,7 @@ func TestPanelFilesForwardsSearchAndVersionedRemoval(t *testing.T) {
 		{"FilesSearch", `["panel",{"dir":"/fixture","query":"notes","mode":"name","matchCase":false},"query"]`, `"path":"/fixture/notes.txt"`, http.StatusOK},
 		{"FilesPlanRemove", `["panel","/fixture/notes.txt"]`, strings.Repeat("a", 64), http.StatusOK},
 		{"FilesRemove", `["panel","/fixture/notes.txt","` + strings.Repeat("a", 64) + `"]`, "FS_STALE", http.StatusBadGateway},
+		{"FilesRemove", `["panel","/fixture/locked.txt","` + strings.Repeat("a", 64) + `"]`, "delete_permission_denied", http.StatusBadGateway},
 	} {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/bindings/"+tc.method, strings.NewReader(tc.body))
 		r.Header.Set("Content-Type", "application/json")

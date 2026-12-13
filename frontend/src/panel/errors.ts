@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n'
 import { toUserError as desktopError, type UserError } from '../lib/api/errors.js'
 
 export type { ErrorCode, UserError } from '../lib/api/errors.js'
@@ -46,6 +47,12 @@ export function toUserError(error: unknown): UserError {
     'code' in error &&
     typeof error.code === 'string'
   ) {
+    if (error.code === 'delete_permission_denied') {
+      return { code: 'CMD_FAILED', message: t.errors.FS_PERMISSION_DENIED, detail: error.code }
+    }
+    if (error.code === 'search_stopped') {
+      return { code: 'INTERNAL', message: t.files.searchStopped, detail: error.code }
+    }
     const refusal = refusals.get(error.code)
     if (refusal) {
       const { code, message, detail } = desktopError({ ...error, code: refusal.code })

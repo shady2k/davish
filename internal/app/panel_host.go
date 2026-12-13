@@ -615,10 +615,16 @@ func (h *panelHost) fileBindings(ctx context.Context) map[string]any {
 				return err
 			}
 			err := b.FilesRemove(ctx, name, version)
-			if errors.Is(err, panel.Failure("version_conflict")) {
+			switch {
+			case errors.Is(err, panel.Failure("version_conflict")):
 				return apperr.New(apperr.FSStale, "path changed since the delete was confirmed")
+			case errors.Is(err, panel.Failure("permission_denied")):
+				// DeleteDialog reserves the generic permission code for plans
+				// with a sudo fallback. Panel removals have no such fallback.
+				return panel.Failure("delete_permission_denied")
+			default:
+				return err
 			}
-			return err
 		},
 		"FilesAccess": func(id, name string) (file.Access, error) {
 			if err := check(id); err != nil {
