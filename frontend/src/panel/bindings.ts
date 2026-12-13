@@ -54,7 +54,7 @@ async function stream(name: string, args: unknown[], signal: AbortSignal, localM
                 navigator.language.toLowerCase().split('-')[0] === 'ru'
                   ? 'Сборщик локальных метрик недоступен.'
                   : 'The local metrics collector is unavailable.'
-              showUnavailable(status.message)
+              emit('panel:monitor-collector-unavailable', status.message)
             } else if (failure) {
               status.message = (await panelUserError(failure)).message
               showUnavailable(status.message)

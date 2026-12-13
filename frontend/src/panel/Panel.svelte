@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n'
+  import Empty from '../lib/ui/Empty.svelte'
   import { onMount, untrack, type Component } from 'svelte'
   import ViewerApp from '../apps/viewer/ViewerApp.svelte'
   import { viewerRequests } from '../apps/viewer/requests.svelte.js'
@@ -50,6 +51,7 @@
   })
 
   let notice = $state('')
+  let collectorUnavailable = $state('')
   let following = $state(false)
   let viewing = $state(false)
   let showingTransfers = $state(false)
@@ -75,11 +77,19 @@
       if (serverID === win.serverID) showingTransfers = true
     })
     const stopNotice = EventsOn('panel:notice', (value) => (notice = String(value)))
+    const stopCollectorUnavailable = EventsOn('panel:monitor-collector-unavailable', (message) => {
+      collectorUnavailable = String(message)
+    })
+    const stopMetrics = EventsOn('sysmon:tick', () => {
+      collectorUnavailable = ''
+    })
     const stopEdit = EventsOn('panel:edit', (value) => {
       edit = value as typeof edit
     })
     return () => {
       stopNotice()
+      stopCollectorUnavailable()
+      stopMetrics()
       stopEdit()
       stopTransfers()
       stopTransferView()
@@ -96,11 +106,19 @@
     </div>
   {/if}
   {#if Applet}
-    <div class="applet" hidden={!!edit || following || viewing || showingTransfers}>
+    <div
+      class="applet"
+      hidden={!!edit || following || viewing || showingTransfers || !!collectorUnavailable}
+    >
       <Applet {win} />
     </div>
   {:else}
     <p role="status">{reason}</p>
+  {/if}
+  {#if collectorUnavailable}
+    <div class="applet">
+      <Empty icon="monitor" title={collectorUnavailable} />
+    </div>
   {/if}
   {#if showingTransfers}
     <div class="applet">

@@ -81,7 +81,7 @@ it.each([
 ])('explains unavailable local Monitor readings in %s', async (language, message) => {
   vi.stubGlobal('navigator', { language })
   const app = setup('sysmon:status', ([serverID]) => ({ serverID, state: 'unsupported' }), 'local')
-  const notice = nextEvent('panel:notice')
+  const notice = nextEvent('panel:monitor-collector-unavailable')
   const status = nextEvent('sysmon:status')
   await app.MonitorWatch('local')
   expect(await status).toEqual({ serverID: 'local', state: 'error', message })
