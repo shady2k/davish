@@ -1,8 +1,18 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { sudoPrompt, withSudo } from './sudoPrompt.svelte'
 
 describe('sudoPrompt', () => {
+  it('leaves password entry to the host in panel mode', async () => {
+    vi.stubEnv('MODE', 'panel')
+    try {
+      expect(await sudoPrompt.ask('srv', 'sudo journalctl -f')).toBe(false)
+      expect(sudoPrompt.request).toBeNull()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('answers every action waiting on the same server with one password', async () => {
     const a = sudoPrompt.ask('srv', 'sudo systemctl restart nginx')
     const b = sudoPrompt.ask('srv', 'sudo systemctl stop redis')

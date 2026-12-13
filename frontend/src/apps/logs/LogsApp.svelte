@@ -230,8 +230,8 @@
   <span class="title">{source ? label(source) : t.apps.logs}</span>
 </TitleBar>
 
-{#snippet sudoButton(run: () => void)}
-  <button type="button" class="btn sudo" onclick={run}>
+{#snippet sudoButton(run: () => void, disabled = false)}
+  <button type="button" class="btn sudo" {disabled} onclick={run}>
     <Icon name="key" size={13} />
     {t.sudo.journal}
   </button>
@@ -260,6 +260,12 @@
     <button type="submit" class="go" disabled={problem !== null || !connected}>
       {t.logs.follow}
     </button>
+    {#if inPanel}
+      {@render sudoButton(
+        () => void start(normalize({ kind, target }), true),
+        problem !== null || !connected,
+      )}
+    {/if}
     {#if status === 'live'}
       <button
         type="button"
@@ -585,7 +591,7 @@
 
   /* Fills the body like the log view; the notice keeps its light-theme
      text, so it sits on a light card in this dark window. */
-  .sudo {
+  .root .sudo {
     margin-top: 10px;
   }
 

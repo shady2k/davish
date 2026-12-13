@@ -27,6 +27,8 @@ class SudoPrompt {
 
   /** Resolves true once the password is kept, false when the user cancels. */
   ask(serverID: string, command: string, terminal = command): Promise<boolean> {
+    // The embedded applets dispatch operations to nocx, which owns sudo prompts.
+    if (import.meta.env.MODE === 'panel') return Promise.resolve(false)
     return new Promise((resolve) => {
       this.#waiting.push({ serverID, command, terminal, resolve })
       if (!this.request) this.#next()
