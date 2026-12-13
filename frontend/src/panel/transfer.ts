@@ -77,13 +77,14 @@ export async function transferPlanUpload(
   return items
 }
 
-async function unusedName(serverID: string, dir: string, name: string) {
+async function unusedName(serverID: string, dir: string, name: string, reserved: Set<string>) {
   const dot = name.lastIndexOf('.')
   const stem = dot > 0 ? name.slice(0, dot) : name
   const ext = dot > 0 ? name.slice(dot) : ''
   for (let i = 0; i < 100; i++) {
     const candidate = i === 0 ? name : `${stem} (${i})${ext}`
-    if (!(await exists(serverID, join(dir, candidate)))) return candidate
+    if (!reserved.has(candidate) && !(await exists(serverID, join(dir, candidate))))
+      return candidate
   }
   throw { code: 'FS_EXISTS', message: 'No available name for this upload.' }
 }
@@ -94,11 +95,13 @@ export async function transferUpload(
   requests: UploadRequest[],
 ): Promise<Job[]> {
   const planned = []
+  const reserved = new Set<string>()
   for (const { local, replace } of requests) {
     const file = picked.get(local)
     picked.delete(local)
     if (!file) continue
-    const name = replace ? file.name : await unusedName(serverID, dir, file.name)
+    const name = replace ? file.name : await unusedName(serverID, dir, file.name, reserved)
+    reserved.add(name)
     const dst = join(dir, name)
     const job: Job = { id: local, kind: 'upload', serverID, name, src: file.name, dst, dir: false }
     planned.push({ file, job })

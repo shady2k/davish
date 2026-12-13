@@ -4,9 +4,9 @@ import { transferCancel, transferPickFiles, transferPlanUpload, transferUpload }
 
 afterEach(() => vi.unstubAllGlobals())
 
-function usePicker(file: File) {
+function usePicker(...files: File[]) {
   const input = Object.assign(new EventTarget(), {
-    files: [file],
+    files,
     setAttribute() {},
     click() {
       input.dispatchEvent(new Event('change'))
@@ -38,7 +38,7 @@ it('plans a picked file in an iframe without the secure-context UUID API', async
 
 it('reports progress before the host response and aborts the active upload', async () => {
   const source = new File(['payload'], 'new.txt')
-  usePicker(source)
+  usePicker(source, new File(['other payload'], source.name))
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => Response.json({ code: 'not_found' }, { status: 404 })),
@@ -53,10 +53,15 @@ it('reports progress before the host response and aborts the active upload', asy
   vi.stubGlobal('XMLHttpRequest', function () {
     return request
   })
-  const [local] = await transferPickFiles('Upload')
-  assert(local)
-  const [job] = await transferUpload('local', '/tmp', [{ local, replace: false }])
-  assert(job)
+  const picked = await transferPickFiles('Upload')
+  const jobs = await transferUpload(
+    'local',
+    '/tmp',
+    picked.map((local) => ({ local, replace: false })),
+  )
+  expect(jobs.map(({ dst }) => dst)).toEqual(['/tmp/new.txt', '/tmp/new (1).txt'])
+  const [job, next] = jobs
+  assert(job && next)
   expect(request.send).toHaveBeenCalledWith(source)
 
   const progress = vi.fn()
@@ -67,6 +72,7 @@ it('reports progress before the host response and aborts the active upload', asy
     request.upload.dispatchEvent(Object.assign(new Event('progress'), { loaded: 3 }))
     expect(progress).toHaveBeenCalledWith({ jobID: job.id, done: 3, total: 7, bps: 0 })
     expect(done).not.toHaveBeenCalled()
+    await transferCancel(next.id)
     await transferCancel(job.id)
     expect(request.abort).toHaveBeenCalledOnce()
     await vi.waitFor(() => expect(done).toHaveBeenCalledWith({ jobID: job.id, canceled: true }))
