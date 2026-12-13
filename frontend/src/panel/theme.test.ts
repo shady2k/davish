@@ -15,6 +15,8 @@ it('loads the embedded light palette after the shared tokens', () => {
   expect(light).toContain('--fg-on-dark: var(--fg);')
   expect(light).toContain('--fg-on-dark-muted: var(--fg-muted);')
   expect(light).toContain('--tab-active-dark: var(--tab-active-light);')
+  expect(light).toContain('--tab-hover-dark: var(--row-hover);')
+  expect(light).toContain('--divider-dark: var(--divider);')
   expect(light).toContain('--ok-on-dark: var(--ok);')
   expect(light).toContain('--warn-on-dark: var(--warn);')
   expect(light).toContain('--danger-on-dark: var(--danger);')

@@ -59,7 +59,11 @@
   onMount(() => {
     const stopTransfers = transfers.init(
       () => {},
-      () => {},
+      (job) => {
+        if (job.kind === 'upload' && job.state === 'failed') {
+          notice = job.error || t.transfers.uploadFailed(job.name)
+        }
+      },
     )
     const stopLogs = EventsOn('panel:logs', (value) => {
       const { serverID, source } = value as { serverID: string; source: LogSource }
