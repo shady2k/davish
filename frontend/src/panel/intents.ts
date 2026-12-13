@@ -27,3 +27,7 @@ import type { LogSource } from '../lib/api/logs'
 export function openLogs(serverID: string, source: LogSource) {
   emit('panel:logs', { serverID, source })
 }
+
+export function openTransfers(serverID: string) {
+  emit('panel:transfers', serverID)
+}

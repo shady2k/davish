@@ -1,0 +1,136 @@
+import { afterEach, assert, expect, it, vi } from 'vitest'
+import { toUserError } from './errors'
+import { EventsOn } from './runtime'
+import { transferCancel, transferPickFiles, transferPlanUpload, transferUpload } from './transfer'
+
+afterEach(() => vi.unstubAllGlobals())
+
+function usePicker(...files: File[]) {
+  const input = Object.assign(new EventTarget(), {
+    files,
+    setAttribute() {},
+    click() {
+      input.dispatchEvent(new Event('change'))
+    },
+  })
+  vi.stubGlobal('document', { createElement: () => input })
+}
+
+it('plans a picked file in an iframe without the secure-context UUID API', async () => {
+  usePicker(new File(['replacement'], 'collision.txt'))
+  vi.stubGlobal('crypto', {})
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ dir: false, kind: 'file' })),
+  )
+
+  const ids = await transferPickFiles('Upload')
+  const items = await transferPlanUpload('local', '/tmp', ids)
+
+  expect(items).toEqual([
+    expect.objectContaining({
+      exists: true,
+      existsDir: false,
+      name: 'collision.txt',
+      replaceCommand: 'Replace /tmp/collision.txt',
+    }),
+  ])
+})
+
+it('reports progress before the host response and aborts the active upload', async () => {
+  const source = new File(['payload'], 'new.txt')
+  usePicker(source, new File(['other payload'], source.name))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ code: 'not_found' }, { status: 404 })),
+  )
+  const request = Object.assign(new EventTarget(), {
+    upload: new EventTarget(),
+    open: vi.fn(),
+    setRequestHeader: vi.fn(),
+    send: vi.fn(),
+    abort: vi.fn(() => request.dispatchEvent(new Event('abort'))),
+  })
+  vi.stubGlobal('XMLHttpRequest', function () {
+    return request
+  })
+  const picked = await transferPickFiles('Upload')
+  const jobs = await transferUpload(
+    'local',
+    '/tmp',
+    picked.map((local) => ({ local, replace: false })),
+  )
+  expect(jobs.map(({ dst }) => dst)).toEqual(['/tmp/new.txt', '/tmp/new (1).txt'])
+  const [job, next] = jobs
+  assert(job && next)
+  expect(request.send).toHaveBeenCalledWith(source)
+
+  const progress = vi.fn()
+  const done = vi.fn()
+  const stopProgress = EventsOn('transfer:progress', progress)
+  const stopDone = EventsOn('transfer:done', done)
+  let laterID: string | undefined
+  try {
+    request.upload.dispatchEvent(Object.assign(new Event('progress'), { loaded: 3 }))
+    expect(progress).toHaveBeenCalledWith({ jobID: job.id, done: 3, total: 7, bps: 0 })
+    expect(done).not.toHaveBeenCalled()
+    usePicker(new File(['third payload'], source.name))
+    const [local] = await transferPickFiles('Upload')
+    assert(local)
+    const [later] = await transferUpload('local', '/tmp', [{ local, replace: false }])
+    assert(later)
+    laterID = later.id
+    expect(later.dst).toBe('/tmp/new (2).txt')
+    await transferCancel(later.id)
+    await transferCancel(next.id)
+    expect(done).toHaveBeenCalledWith({ jobID: next.id, canceled: true })
+    expect(request.abort).not.toHaveBeenCalled()
+    await transferCancel(job.id)
+    expect(request.abort).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(done).toHaveBeenCalledWith({ jobID: job.id, canceled: true }))
+    expect(done.mock.calls.filter(([event]) => event.jobID === next.id)).toHaveLength(1)
+  } finally {
+    if (laterID) await transferCancel(laterID)
+    await transferCancel(next.id)
+    await transferCancel(job.id)
+    stopProgress()
+    stopDone()
+  }
+})
+
+it.each([
+  ['policy_denied', 'nocx blocked this action. See the notification in nocx for details.'],
+  ['limit_exceeded', 'This action exceeded a Server Panel limit.'],
+])('keeps the panel refusal %s until Transfers renders it', async (code, message) => {
+  usePicker(new File(['payload'], 'refused.txt'))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ code: 'not_found' }, { status: 404 })),
+  )
+  const request = Object.assign(new EventTarget(), {
+    upload: new EventTarget(),
+    open: vi.fn(),
+    setRequestHeader: vi.fn(),
+    send: vi.fn(),
+    status: 403,
+    response: { code },
+  })
+  vi.stubGlobal('XMLHttpRequest', function () {
+    return request
+  })
+  const done = vi.fn()
+  const stop = EventsOn('transfer:done', (event) => {
+    assert(event && typeof event === 'object' && 'error' in event)
+    done(toUserError(event.error).message)
+  })
+  try {
+    const [local] = await transferPickFiles('Upload')
+    assert(local)
+    await transferUpload('local', '/tmp', [{ local, replace: false }])
+    await vi.waitFor(() => expect(request.send).toHaveBeenCalledOnce())
+    request.dispatchEvent(new Event('load'))
+    await vi.waitFor(() => expect(done).toHaveBeenCalledWith(message))
+  } finally {
+    stop()
+  }
+})

@@ -1,0 +1,14 @@
+/* Embedded applets share the panel surface instead of the desktop glass window. */
+:root[data-theme='light'] {
+  --fg-on-dark: var(--fg);
+  --fg-on-dark-muted: var(--fg-muted);
+  --tab-active-dark: var(--tab-active-light);
+  --tab-hover-dark: var(--row-hover);
+  --divider-dark: var(--divider);
+  --ok-on-dark: var(--ok);
+  --warn-on-dark: var(--warn);
+  --danger-on-dark: var(--danger);
+  --term-path: var(--accent);
+  --term-scrollbar: var(--scrollbar);
+  --term-scrollbar-hover: var(--scrollbar-hover);
+}

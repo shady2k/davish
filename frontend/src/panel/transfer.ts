@@ -3,6 +3,16 @@ import { binding, bindingURL } from './bindings'
 import { emit, showUnavailable } from './runtime'
 
 const picked = new Map<string, File>()
+interface Upload {
+  job: Job
+  controller: AbortController
+  started: boolean
+}
+
+const uploads = new Map<string, Upload>()
+const reservedDestinations = new Map<string, number>()
+let nextFileID = 0
+let uploadQueue = Promise.resolve()
 let parentOrigin = ''
 
 export function configureTransfers(origin: string) {
@@ -11,7 +21,7 @@ export function configureTransfers(origin: string) {
 
 function remember(files: FileList | null) {
   return Array.from(files ?? [], (file) => {
-    const id = crypto.randomUUID()
+    const id = String(++nextFileID)
     picked.set(id, file)
     return id
   })
@@ -41,7 +51,7 @@ function join(dir: string, name: string) {
 
 async function exists(serverID: string, path: string) {
   try {
-    return await binding<{ dir: boolean }>('FilesStat', serverID, path)
+    return await binding<{ dir: boolean; kind: string }>('FilesStat', serverID, path)
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 'not_found') {
       return undefined
@@ -59,7 +69,8 @@ export async function transferPlanUpload(
   for (const id of ids) {
     const file = picked.get(id)
     if (!file) continue
-    const target = await exists(serverID, join(dir, file.name))
+    const path = join(dir, file.name)
+    const target = await exists(serverID, path)
     items.push({
       local: id,
       name: file.name,
@@ -67,18 +78,43 @@ export async function transferPlanUpload(
       dir: false,
       exists: !!target,
       existsDir: target?.dir ?? false,
+      replaceCommand: target?.kind === 'file' ? `Replace ${path}` : undefined,
     })
   }
   return items
 }
 
-async function unusedName(serverID: string, dir: string, name: string) {
+function destinationKey(serverID: string, path: string) {
+  return JSON.stringify([serverID, path])
+}
+
+function reserveDestination(key: string) {
+  reservedDestinations.set(key, (reservedDestinations.get(key) ?? 0) + 1)
+}
+
+function releaseDestination(key: string) {
+  const remaining = (reservedDestinations.get(key) ?? 1) - 1
+  if (remaining === 0) reservedDestinations.delete(key)
+  else reservedDestinations.set(key, remaining)
+}
+
+async function reserveUnusedName(serverID: string, dir: string, name: string) {
   const dot = name.lastIndexOf('.')
   const stem = dot > 0 ? name.slice(0, dot) : name
   const ext = dot > 0 ? name.slice(dot) : ''
   for (let i = 0; i < 100; i++) {
     const candidate = i === 0 ? name : `${stem} (${i})${ext}`
-    if (!(await exists(serverID, join(dir, candidate)))) return candidate
+    const path = join(dir, candidate)
+    const key = destinationKey(serverID, path)
+    if (reservedDestinations.has(key)) continue
+    reserveDestination(key)
+    try {
+      if (!(await exists(serverID, path))) return candidate
+    } catch (error) {
+      releaseDestination(key)
+      throw error
+    }
+    releaseDestination(key)
   }
   throw { code: 'FS_EXISTS', message: 'No available name for this upload.' }
 }
@@ -88,31 +124,79 @@ export async function transferUpload(
   dir: string,
   requests: UploadRequest[],
 ): Promise<Job[]> {
-  const jobs: Job[] = []
-  for (const { local, replace } of requests) {
-    const file = picked.get(local)
-    picked.delete(local)
-    if (!file) continue
-    const name = replace ? file.name : await unusedName(serverID, dir, file.name)
-    const dst = join(dir, name)
-    const job: Job = { id: local, kind: 'upload', serverID, name, src: file.name, dst, dir: false }
-    const response = await fetch(bindingURL('FilesUpload'), {
-      method: 'POST',
-      credentials: 'omit',
-      headers: {
-        'Content-Type': 'application/octet-stream',
-        'X-Panel-Path': encodeURIComponent(dst),
-        'X-Panel-Host': serverID,
-      },
-      body: file,
-    })
-    if (!response.ok) throw (await response.json()) as unknown
-    jobs.push(job)
-    emit('transfer:update', { jobID: job.id, done: file.size, total: file.size, bps: 0 })
-    emit('transfer:progress', { jobID: job.id, done: file.size, total: file.size, bps: 0 })
-    emit('transfer:done', { jobID: job.id })
+  const planned = []
+  try {
+    for (const { local, replace } of requests) {
+      const file = picked.get(local)
+      picked.delete(local)
+      if (!file) continue
+      const name = replace ? file.name : await reserveUnusedName(serverID, dir, file.name)
+      const dst = join(dir, name)
+      if (replace) reserveDestination(destinationKey(serverID, dst))
+      const job: Job = {
+        id: local,
+        kind: 'upload',
+        serverID,
+        name,
+        src: file.name,
+        dst,
+        dir: false,
+      }
+      planned.push({ file, job })
+    }
+  } catch (error) {
+    for (const { job } of planned) releaseDestination(destinationKey(job.serverID, job.dst))
+    throw error
   }
-  return jobs
+  for (const { file, job } of planned) {
+    const upload = { job, controller: new AbortController(), started: false }
+    uploads.set(job.id, upload)
+    uploadQueue = uploadQueue.then(() => uploadFile(upload, file))
+  }
+  return planned.map(({ job }) => job)
+}
+
+async function uploadFile(upload: Upload, file: File) {
+  const { job, controller } = upload
+  const { signal } = controller
+  // Queued cancellation already released the destination and notified Transfers.
+  if (signal.aborted) return
+  upload.started = true
+  let error: unknown
+  try {
+    emit('transfer:progress', { jobID: job.id, done: 0, total: file.size, bps: 0 })
+    await new Promise<void>((resolve, reject) => {
+      const request = new XMLHttpRequest()
+      request.open('POST', bindingURL('FilesUpload'))
+      request.setRequestHeader('Content-Type', 'application/octet-stream')
+      request.setRequestHeader('X-Panel-Path', encodeURIComponent(job.dst))
+      request.setRequestHeader('X-Panel-Host', job.serverID)
+      request.responseType = 'json'
+      const abort = () => request.abort()
+      request.addEventListener('loadend', () => signal.removeEventListener('abort', abort))
+      request.addEventListener('abort', () => reject(signal.reason))
+      request.addEventListener('error', () =>
+        reject(new Error('The panel upload connection ended.')),
+      )
+      request.addEventListener('load', () => {
+        if (request.status === 200) resolve()
+        else reject(request.response ?? new Error('The panel upload failed.'))
+      })
+      request.upload.addEventListener('progress', (event) => {
+        emit('transfer:progress', { jobID: job.id, done: event.loaded, total: file.size, bps: 0 })
+      })
+      signal.addEventListener('abort', abort, { once: true })
+      request.send(file)
+    })
+    emit('transfer:progress', { jobID: job.id, done: file.size, total: file.size, bps: 0 })
+  } catch (failure) {
+    error = failure
+  } finally {
+    uploads.delete(job.id)
+    releaseDestination(destinationKey(job.serverID, job.dst))
+  }
+  if (signal.aborted) emit('transfer:done', { jobID: job.id, canceled: true })
+  else emit('transfer:done', { jobID: job.id, error })
 }
 
 export async function transferDownload(serverID: string, paths: string[]): Promise<Job[]> {
@@ -131,7 +215,16 @@ export function transferCopy(): Promise<Job[]> {
   return Promise.resolve([])
 }
 
-export const transferCancel = () => Promise.resolve()
+export async function transferCancel(jobID: string) {
+  const upload = uploads.get(jobID)
+  if (!upload) return
+  upload.controller.abort()
+  if (!upload.started) {
+    uploads.delete(jobID)
+    releaseDestination(destinationKey(upload.job.serverID, upload.job.dst))
+    emit('transfer:done', { jobID, canceled: true })
+  }
+}
 export const transferReveal = () => Promise.resolve()
 
 export function registerDropTarget(element: Element, handle: (ids: string[]) => void) {
