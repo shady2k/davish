@@ -29,7 +29,7 @@ async function request(name: string, args: unknown[], signal?: AbortSignal) {
   return response
 }
 
-async function stream(name: string, args: unknown[], signal: AbortSignal) {
+async function stream(name: string, args: unknown[], signal: AbortSignal, localMonitor = false) {
   const response = await request(name, args, signal)
   if (!response.body) throw new Error('The panel stream did not start.')
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -48,7 +48,14 @@ async function stream(name: string, args: unknown[], signal: AbortSignal) {
             break
           case 'sysmon:status': {
             const { failure, ...status } = frame.value as SysmonStatus & { failure?: unknown }
-            if (failure) {
+            if (localMonitor && status.state === 'unsupported' && !status.os) {
+              status.state = 'error'
+              status.message =
+                navigator.language.toLowerCase().split('-')[0] === 'ru'
+                  ? 'Сборщик локальных метрик недоступен.'
+                  : 'The local metrics collector is unavailable.'
+              showUnavailable(status.message)
+            } else if (failure) {
               status.message = (await panelUserError(failure)).message
               showUnavailable(status.message)
             }
@@ -102,13 +109,15 @@ export function installBindings(boot: Bootstrap) {
       if (++watches === 1) {
         monitor = new AbortController()
         const { signal } = monitor
-        void stream('MonitorWatch', [serverID], signal).catch(async (error: unknown) => {
-          if (!signal.aborted) {
-            const { message } = await panelUserError(error)
-            showUnavailable(message)
-            emit('sysmon:status', { serverID, state: 'error', message })
-          }
-        })
+        void stream('MonitorWatch', [serverID], signal, boot.hostKind === 'local').catch(
+          async (error: unknown) => {
+            if (!signal.aborted) {
+              const { message } = await panelUserError(error)
+              showUnavailable(message)
+              emit('sysmon:status', { serverID, state: 'error', message })
+            }
+          },
+        )
       }
       return Promise.resolve()
     },

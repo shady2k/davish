@@ -3,7 +3,11 @@ import { installBindings } from './bindings'
 import { EventsOn } from './runtime'
 import { toUserError } from './errors'
 
-function setup(event: string, value: (args: string[]) => object) {
+function setup(
+  event: string,
+  value: (args: string[]) => object,
+  hostKind: 'local' | 'ssh' = 'ssh',
+) {
   const win = {} as {
     go: {
       app: {
@@ -24,7 +28,7 @@ function setup(event: string, value: (args: string[]) => object) {
     module: 'test',
     parentOrigin: 'https://localhost',
     theme: 'dark',
-    hostKind: 'ssh',
+    hostKind,
     serverID: 'panel',
   })
   return win.go.app.App
@@ -69,4 +73,17 @@ it('makes a remote Monitor refusal visible through the panel notice', async () =
   const message = 'The nocx helper is unavailable on this host.'
   expect(await notice).toBe(message)
   expect(await status).toEqual({ serverID: 'panel', state: 'error', os: 'linux', message })
+})
+
+it.each([
+  ['en-US', 'The local metrics collector is unavailable.'],
+  ['ru-RU', 'Сборщик локальных метрик недоступен.'],
+])('explains unavailable local Monitor readings in %s', async (language, message) => {
+  vi.stubGlobal('navigator', { language })
+  const app = setup('sysmon:status', ([serverID]) => ({ serverID, state: 'unsupported' }), 'local')
+  const notice = nextEvent('panel:notice')
+  const status = nextEvent('sysmon:status')
+  await app.MonitorWatch('local')
+  expect(await status).toEqual({ serverID: 'local', state: 'error', message })
+  expect(await notice).toBe(message)
 })
