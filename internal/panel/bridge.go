@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	wireVersion = "davish-panel-v5"
+	wireVersion = "davish-panel-v6"
 	maxFrame    = 4 << 20
 	wireTimeout = 5 * time.Second
 )
@@ -204,8 +204,8 @@ func (b *Bridge) exchange(ctx context.Context, req bridgeRequest) ([]byte, error
 	select {
 	case <-ctx.Done():
 		switch req.Op {
-		case "exec":
-			_ = b.send(context.WithoutCancel(ctx), bridgeRequest{Op: "exec.cancel", ID: id})
+		case "exec", "file.search", "file.remove":
+			_ = b.send(context.WithoutCancel(ctx), bridgeRequest{Op: req.Op + ".cancel", ID: id})
 		case "stream.open":
 			_ = b.send(context.WithoutCancel(ctx), bridgeRequest{Op: "stream.cancel", ID: id})
 		}

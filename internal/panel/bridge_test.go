@@ -37,7 +37,7 @@ func TestFileMutationsUseDeclaredOperations(t *testing.T) {
 			return
 		}
 		if err := enc.Encode(map[string]string{
-			"op": "hello", "version": "davish-panel-v5", "hostKind": "ssh",
+			"op": "hello", "version": "davish-panel-v6", "hostKind": "ssh",
 		}); err != nil {
 			serverErrors <- err
 			return
@@ -102,7 +102,7 @@ func TestFileSaveSendsWholeVersionAndReturnsConflict(t *testing.T) {
 		if dec.Decode(&hello) != nil {
 			return
 		}
-		if enc.Encode(map[string]string{"op": "hello", "version": "davish-panel-v5", "hostKind": "ssh"}) != nil {
+		if enc.Encode(map[string]string{"op": "hello", "version": "davish-panel-v6", "hostKind": "ssh"}) != nil {
 			return
 		}
 		var req bridgeRequest

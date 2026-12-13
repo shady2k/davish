@@ -45,11 +45,13 @@ try {
   servers.activeId = boot.serverID
   servers.ready = true
   const unavailable: Record<string, string> = {
-    ollama: 'Direct connections to remote Ollama are unavailable in the Server Panel.',
     snippets: 'Saved desktop snippets are unavailable in the Server Panel.',
     widgets: 'Desktop widgets are unavailable in the Server Panel.',
   }
-  const reason = unavailable[app.id]
+  const reason =
+    app.id === 'ollama' && boot.hostKind === 'ssh'
+      ? 'Direct connections to remote Ollama are unavailable in the Server Panel.'
+      : unavailable[app.id]
   const component = reason ? undefined : await loadApp(app)
   mount(Panel, { target, props: { app, component, boot, reason } })
 } catch (error) {

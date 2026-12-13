@@ -227,3 +227,60 @@ func (b *Bridge) readRange(ctx context.Context, name string, offset, length int6
 		Length int64  `json:"length"`
 	}{name, offset, length})
 }
+
+// FileRemovePlan carries the snapshot taken before the user confirms a delete.
+type FileRemovePlan struct {
+	File     FileMetadata `json:"file"`
+	Version  string       `json:"version"`
+	NonEmpty bool         `json:"nonEmpty"`
+}
+
+// FilesPlanRemove reads the snapshot displayed before a delete.
+func (b *Bridge) FilesPlanRemove(ctx context.Context, name string) (FileRemovePlan, error) {
+	if err := checkPath(name); err != nil {
+		return FileRemovePlan{}, err
+	}
+	return fileCall[FileRemovePlan](ctx, b, "file.planRemove", filePath{name})
+}
+
+// FilesRemove submits the confirmed snapshot to nocx for authorization.
+func (b *Bridge) FilesRemove(ctx context.Context, name, version string) error {
+	if err := checkPath(name); err != nil {
+		return err
+	}
+	return fileEffect(ctx, b, "file.remove", struct {
+		Path    string `json:"path"`
+		Version string `json:"version"`
+	}{name, version})
+}
+
+// FileSearchQuery selects a directory and match mode on the bound host.
+type FileSearchQuery struct {
+	Dir       string `json:"dir"`
+	Query     string `json:"query"`
+	Mode      string `json:"mode"`
+	MatchCase bool   `json:"matchCase"`
+}
+
+// FileSearchHit names one entry or a matching line.
+type FileSearchHit struct {
+	Path string `json:"path"`
+	Line int    `json:"line,omitempty"`
+	Text string `json:"text,omitempty"`
+}
+
+// FileSearchResult reports the matches and the limits encountered.
+type FileSearchResult struct {
+	Hits      []FileSearchHit `json:"hits"`
+	Truncated bool            `json:"truncated"`
+	Denied    int             `json:"denied"`
+	TimedOut  bool            `json:"timedOut"`
+}
+
+// FilesSearch reads name or text matches through the host filesystem bridge.
+func (b *Bridge) FilesSearch(ctx context.Context, query FileSearchQuery) (FileSearchResult, error) {
+	if err := checkPath(query.Dir); err != nil {
+		return FileSearchResult{}, err
+	}
+	return fileCall[FileSearchResult](ctx, b, "file.search", query)
+}
