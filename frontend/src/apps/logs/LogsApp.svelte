@@ -591,7 +591,7 @@
 
   /* Fills the body like the log view; the notice keeps its light-theme
      text, so it sits on a light card in this dark window. */
-  .sudo {
+  .root .sudo {
     margin-top: 10px;
   }
 
