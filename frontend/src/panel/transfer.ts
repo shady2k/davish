@@ -3,7 +3,14 @@ import { binding, bindingURL } from './bindings'
 import { emit, showUnavailable } from './runtime'
 
 const picked = new Map<string, File>()
-const uploads = new Map<string, AbortController>()
+interface Upload {
+  job: Job
+  controller: AbortController
+  started: boolean
+}
+
+const uploads = new Map<string, Upload>()
+const reservedDestinations = new Map<string, number>()
 let nextFileID = 0
 let uploadQueue = Promise.resolve()
 let parentOrigin = ''
@@ -77,14 +84,37 @@ export async function transferPlanUpload(
   return items
 }
 
-async function unusedName(serverID: string, dir: string, name: string, reserved: Set<string>) {
+function destinationKey(serverID: string, path: string) {
+  return JSON.stringify([serverID, path])
+}
+
+function reserveDestination(key: string) {
+  reservedDestinations.set(key, (reservedDestinations.get(key) ?? 0) + 1)
+}
+
+function releaseDestination(key: string) {
+  const remaining = (reservedDestinations.get(key) ?? 1) - 1
+  if (remaining === 0) reservedDestinations.delete(key)
+  else reservedDestinations.set(key, remaining)
+}
+
+async function reserveUnusedName(serverID: string, dir: string, name: string) {
   const dot = name.lastIndexOf('.')
   const stem = dot > 0 ? name.slice(0, dot) : name
   const ext = dot > 0 ? name.slice(dot) : ''
   for (let i = 0; i < 100; i++) {
     const candidate = i === 0 ? name : `${stem} (${i})${ext}`
-    if (!reserved.has(candidate) && !(await exists(serverID, join(dir, candidate))))
-      return candidate
+    const path = join(dir, candidate)
+    const key = destinationKey(serverID, path)
+    if (reservedDestinations.has(key)) continue
+    reserveDestination(key)
+    try {
+      if (!(await exists(serverID, path))) return candidate
+    } catch (error) {
+      releaseDestination(key)
+      throw error
+    }
+    releaseDestination(key)
   }
   throw { code: 'FS_EXISTS', message: 'No available name for this upload.' }
 }
@@ -95,28 +125,45 @@ export async function transferUpload(
   requests: UploadRequest[],
 ): Promise<Job[]> {
   const planned = []
-  const reserved = new Set<string>()
-  for (const { local, replace } of requests) {
-    const file = picked.get(local)
-    picked.delete(local)
-    if (!file) continue
-    const name = replace ? file.name : await unusedName(serverID, dir, file.name, reserved)
-    reserved.add(name)
-    const dst = join(dir, name)
-    const job: Job = { id: local, kind: 'upload', serverID, name, src: file.name, dst, dir: false }
-    planned.push({ file, job })
+  try {
+    for (const { local, replace } of requests) {
+      const file = picked.get(local)
+      picked.delete(local)
+      if (!file) continue
+      const name = replace ? file.name : await reserveUnusedName(serverID, dir, file.name)
+      const dst = join(dir, name)
+      if (replace) reserveDestination(destinationKey(serverID, dst))
+      const job: Job = {
+        id: local,
+        kind: 'upload',
+        serverID,
+        name,
+        src: file.name,
+        dst,
+        dir: false,
+      }
+      planned.push({ file, job })
+    }
+  } catch (error) {
+    for (const { job } of planned) releaseDestination(destinationKey(job.serverID, job.dst))
+    throw error
   }
   for (const { file, job } of planned) {
-    const controller = new AbortController()
-    uploads.set(job.id, controller)
-    uploadQueue = uploadQueue.then(() => uploadFile(job, file, controller.signal))
+    const upload = { job, controller: new AbortController(), started: false }
+    uploads.set(job.id, upload)
+    uploadQueue = uploadQueue.then(() => uploadFile(upload, file))
   }
   return planned.map(({ job }) => job)
 }
 
-async function uploadFile(job: Job, file: File, signal: AbortSignal) {
+async function uploadFile(upload: Upload, file: File) {
+  const { job, controller } = upload
+  const { signal } = controller
+  // Queued cancellation already released the destination and notified Transfers.
+  if (signal.aborted) return
+  upload.started = true
+  let error: unknown
   try {
-    if (signal.aborted) return
     emit('transfer:progress', { jobID: job.id, done: 0, total: file.size, bps: 0 })
     await new Promise<void>((resolve, reject) => {
       const request = new XMLHttpRequest()
@@ -133,7 +180,7 @@ async function uploadFile(job: Job, file: File, signal: AbortSignal) {
       )
       request.addEventListener('load', () => {
         if (request.status === 200) resolve()
-        else reject(request.response)
+        else reject(request.response ?? new Error('The panel upload failed.'))
       })
       request.upload.addEventListener('progress', (event) => {
         emit('transfer:progress', { jobID: job.id, done: event.loaded, total: file.size, bps: 0 })
@@ -142,16 +189,14 @@ async function uploadFile(job: Job, file: File, signal: AbortSignal) {
       request.send(file)
     })
     emit('transfer:progress', { jobID: job.id, done: file.size, total: file.size, bps: 0 })
-    emit('transfer:done', { jobID: job.id })
-  } catch (error) {
-    if (!signal.aborted) {
-      const { toUserError } = await import('./errors')
-      if (!signal.aborted) emit('transfer:done', { jobID: job.id, error: toUserError(error) })
-    }
+  } catch (failure) {
+    error = failure
   } finally {
-    if (signal.aborted) emit('transfer:done', { jobID: job.id, canceled: true })
     uploads.delete(job.id)
+    releaseDestination(destinationKey(job.serverID, job.dst))
   }
+  if (signal.aborted) emit('transfer:done', { jobID: job.id, canceled: true })
+  else emit('transfer:done', { jobID: job.id, error })
 }
 
 export async function transferDownload(serverID: string, paths: string[]): Promise<Job[]> {
@@ -171,7 +216,14 @@ export function transferCopy(): Promise<Job[]> {
 }
 
 export async function transferCancel(jobID: string) {
-  uploads.get(jobID)?.abort()
+  const upload = uploads.get(jobID)
+  if (!upload) return
+  upload.controller.abort()
+  if (!upload.started) {
+    uploads.delete(jobID)
+    releaseDestination(destinationKey(upload.job.serverID, upload.job.dst))
+    emit('transfer:done', { jobID, canceled: true })
+  }
 }
 export const transferReveal = () => Promise.resolve()
 
