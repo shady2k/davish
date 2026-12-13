@@ -29,6 +29,7 @@
   let { win }: AppProps = $props()
 
   const ctx = getWindowContext()
+  const inPanel = import.meta.env.MODE === 'panel'
 
   const saved = load('cron', { filter: 'mine' as Filter })
   let filter = $state<Filter>(FILTERS.includes(saved.filter) ? saved.filter : 'mine')
@@ -46,7 +47,7 @@
   $effect(() => save('cron', { filter }))
 
   const server = $derived(servers.list.find((s) => s.id === win.serverID))
-  const connected = $derived(server?.state === 'connected')
+  const connected = $derived(inPanel || server?.state === 'connected')
   const zone = $derived(table?.zone ?? 'UTC')
 
   function matches(j: CronJob, f: Filter): boolean {
@@ -103,18 +104,26 @@
   const sourceOf = (j: CronJob) => (j.source === 'root' ? 'root' : 'user')
 
   async function unlockRoot() {
-    if (await sudoPrompt.ask(win.serverID, ROOT_READ)) void refresh()
+    if (inPanel) {
+      await refresh(true)
+    } else if (await sudoPrompt.ask(win.serverID, ROOT_READ)) {
+      await refresh()
+    }
   }
 
   const attempt = supersedes()
 
-  async function refresh() {
+  async function refresh(openRoot = false) {
     // A retry replaces a load still waiting on the server.
     const current = attempt()
     loading = true
     try {
-      table = await backend.list(win.serverID)
-      error = ''
+      const next = await (openRoot ? backend.listRoot(win.serverID) : backend.list(win.serverID))
+      if (current()) {
+        table = next
+        if (openRoot && next.root) filter = 'system'
+        error = ''
+      }
     } catch (e) {
       if (current()) error = toUserError(e).message
     } finally {
@@ -129,8 +138,9 @@
       let p: CronPlan | null = null
       const read = async () => void (p = await backend.plan(win.serverID, change))
       // Reading root's crontab may need the session's sudo password.
-      if (change.source === 'root' && !(await withSudo(win.serverID, ROOT_READ, read))) return
-      if (change.source !== 'root') await read()
+      if (!inPanel && change.source === 'root') {
+        if (!(await withSudo(win.serverID, ROOT_READ, read))) return
+      } else await read()
       if (!p) return
       pending = { change, plan: p }
       editing = null
@@ -155,7 +165,7 @@
     const { change, plan: p } = pending
     try {
       const apply = () => backend.apply(win.serverID, change, p)
-      if (change.source === 'root') {
+      if (!inPanel && change.source === 'root') {
         if (!(await withSudo(win.serverID, p.sudo, apply, ROOT_EDIT))) return
       } else await apply()
       if (change.op === 'delete') selected = null
@@ -233,10 +243,11 @@
   {#snippet list()}
     {#if table?.rootLocked}
       <div class="root-locked">
-        <p>{t.cron.rootLocked}</p>
-        <button type="button" class="btn" onclick={() => void unlockRoot()}>
+        {#if !inPanel}<p>{t.cron.rootLocked}</p>{/if}
+        {#if inPanel && error}<p role="alert">{error}</p>{/if}
+        <button type="button" class="btn" disabled={loading} onclick={() => void unlockRoot()}>
           <Icon name="key" size={13} />
-          {t.sudo.journal}
+          {inPanel ? t.cron.rootSource : t.sudo.journal}
         </button>
       </div>
     {/if}

@@ -26,7 +26,7 @@ var hostBindings = map[string]string{
 		DockerRemoveVolume@ DockerPullCommand@ DockerPlanRun@ DockerComposeCommand@
 		DockerPlanStack DockerCreateStack@ DockerCreate@ DockerRunCommand@
 		DockerRuntimes@ DockerUseRuntime@`,
-	"cron": `CronList@ CronPlan@ CronApply@ CronRuns@ CronPreview`,
+	"cron": `CronList@ CronListRoot@ CronPlan@ CronApply@ CronRuns@ CronPreview`,
 	"nginx": `NginxList@ NginxPlanToggle@ NginxToggle@ NginxTest@ NginxReloadCommand
 		NginxReload@ NginxCheckCerts@ NginxPlanRemove@ NginxRemove@ NginxSiteOptions@
 		NginxRenderSite NginxPlanCreate@ NginxCreate@ NginxPlanSSL@ NginxPlanEdit@

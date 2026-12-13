@@ -10,6 +10,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -27,14 +28,22 @@ type Unit struct {
 
 // Service talks to systemd on each server.
 type Service struct {
-	run  audit.CommandRunner
-	root Root
+	run       audit.CommandRunner
+	root      Root
+	panelRoot panelSudoRunner
 }
 
 // New creates the service.
 func New(run audit.CommandRunner) *Service {
 	return &Service{run: run}
 }
+
+type panelSudoRunner interface {
+	RunPrivileged(context.Context, string, string, shellx.Command, conn.ExecPrivilege, []byte) (audit.Result, error)
+}
+
+// UsePanelSudo delegates systemctl actions to the embedded panel host.
+func (s *Service) UsePanelSudo(r panelSudoRunner) { s.panelRoot = r }
 
 // Root runs a command as root for a user who is not (sudo.Keeper).
 type Root interface {

@@ -1,7 +1,13 @@
 package cron
 
 import (
+	"context"
+	"slices"
 	"testing"
+
+	"davish/internal/audit"
+	"davish/internal/conn"
+	"davish/internal/shellx"
 )
 
 func TestJobLine(t *testing.T) {
@@ -48,5 +54,51 @@ func TestParseRuns(t *testing.T) {
 	r = parseRuns("-- No entries --\n", "No journal files were opened due to insufficient permissions.\n", "x")
 	if !r.Restricted || len(r.Lines) != 0 {
 		t.Errorf("restricted = %+v", r)
+	}
+}
+
+type panelCronFixture struct {
+	t       *testing.T
+	current string
+	writes  int
+}
+
+func (f *panelCronFixture) RunPrivileged(_ context.Context, _, _ string, cmd shellx.Command, privilege conn.ExecPrivilege, stdin []byte) (audit.Result, error) {
+	f.t.Helper()
+	if privilege != conn.RootCrontab {
+		f.t.Fatalf("unexpected privilege %q", privilege)
+	}
+	switch {
+	case slices.Equal(cmd.Args(), []string{"crontab", "-u", "root", "-l"}):
+		return audit.Result{Stdout: []byte(f.current)}, nil
+	case slices.Equal(cmd.Args(), []string{"crontab", "-u", "root", "-"}):
+		f.current = string(stdin)
+		f.writes++
+		return audit.Result{}, nil
+	default:
+		f.t.Fatalf("unexpected privileged argv %q", cmd.Args())
+		return audit.Result{}, nil
+	}
+}
+
+func TestPanelRootCronWritesTheConfirmedTableOnce(t *testing.T) {
+	fixture := &panelCronFixture{t: t, current: "@daily /bin/true\n"}
+	service := New(nil, nil)
+	service.UsePanelSudo(fixture)
+	change := Change{Source: SourceRoot, Op: OpAdd, Schedule: "@hourly", Command: "/bin/false"}
+	plan, err := service.Plan(t.Context(), "panel", change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.current = "@daily /bin/other\n"
+	if err = service.Apply(t.Context(), "panel", change, plan); codeOf(err) != "FS_STALE" || fixture.writes != 0 {
+		t.Fatalf("a stale plan wrote the crontab: writes=%d, err=%v", fixture.writes, err)
+	}
+	fixture.current = "@daily /bin/true\n"
+	if err = service.Apply(t.Context(), "panel", change, plan); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.writes != 1 || fixture.current != "@daily /bin/true\n@hourly /bin/false\n" {
+		t.Fatalf("writes=%d, contents=%q", fixture.writes, fixture.current)
 	}
 }

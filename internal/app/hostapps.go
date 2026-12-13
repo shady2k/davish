@@ -79,6 +79,8 @@ func PanelBindings(source conn.TransportSource, monitor *sysmon.Service, media *
 	runner := audit.NewRunner(source, nil)
 	emit := discardHostEvents{}
 	apps := newHostApps(source, runner, nil, emit, slog.Default(), nil)
+	apps.services.UsePanelSudo(runner)
+	apps.cron.UsePanelSudo(runner)
 	unlocked := &lock.Service{}
 	return func(ctx context.Context) *App {
 		return &App{ctx: audit.WithLauncherDeadline(ctx), hostApps: apps, lock: unlocked, sysmon: monitor, media: media}

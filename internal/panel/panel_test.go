@@ -99,15 +99,15 @@ func listen(t *testing.T, version any) (string, string, <-chan net.Conn) {
 	return path, token, peers
 }
 
-func TestV5RefusesV4BeforeBootstrap(t *testing.T) {
-	socket, token, _ := listen(t, "davish-panel-v4")
+func TestV6RefusesV5BeforeBootstrap(t *testing.T) {
+	socket, token, _ := listen(t, "davish-panel-v5")
 	ready := false
 	err := Serve(t.Context(), "Local", "services", testOrigin, "", socket, token,
 		fstest.MapFS{"panel.html": {Data: []byte("<html>")}}, func(string) error {
 			ready = true
 			return errors.New("test stopped an unexpected bootstrap")
 		})
-	if err == nil || !strings.Contains(err.Error(), "davish-panel-v5") || ready {
+	if err == nil || !strings.Contains(err.Error(), bridgeVersion) || ready {
 		t.Fatalf("handshake error = %v, URL announced = %t", err, ready)
 	}
 }
@@ -125,6 +125,12 @@ func TestAuditedExecOnTheWire(t *testing.T) {
 		}},
 		{"stdin", `{"op":"exec","id":1,"args":{"line":"cat","stdin":"aW5wdXQ="}}`, func(r *audit.Runner, ctx context.Context) (audit.Result, error) {
 			return r.RunInput(ctx, panelHostID, "test", "cat", []byte("input"))
+		}},
+		{"service restart", `{"op":"exec","id":1,"args":{"argv":["systemctl","restart","fixture.service"],"privilege":"systemd-unit"}}`, func(r *audit.Runner, ctx context.Context) (audit.Result, error) {
+			return r.RunPrivileged(ctx, panelHostID, "services", shellx.Cmd("systemctl", "restart", "fixture.service"), conn.SystemdUnit, nil)
+		}},
+		{"root crontab", `{"op":"exec","id":1,"args":{"argv":["crontab","-u","root","-"],"stdin":"QGRhaWx5IHRydWUK","privilege":"root-crontab"}}`, func(r *audit.Runner, ctx context.Context) (audit.Result, error) {
+			return r.RunPrivileged(ctx, panelHostID, "cron", shellx.Cmd("crontab", "-u", "root", "-"), conn.RootCrontab, []byte("@daily true\n"))
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

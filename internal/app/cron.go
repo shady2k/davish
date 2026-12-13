@@ -16,6 +16,14 @@ func (a *App) CronList(serverID string) (cron.Table, error) {
 	return a.cron.List(a.ctx, serverID)
 }
 
+// CronListRoot opens the privileged view after an explicit request in the panel.
+func (a *App) CronListRoot(serverID string) (cron.Table, error) {
+	if err := a.lock.Check(); err != nil {
+		return cron.Table{}, err
+	}
+	return a.cron.ListRoot(a.ctx, serverID)
+}
+
 // CronPlan works out a change to the user's crontab for the confirmation,
 // without making it.
 func (a *App) CronPlan(serverID string, change cron.Change) (cron.Plan, error) {

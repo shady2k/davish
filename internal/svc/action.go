@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"davish/internal/apperr"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -64,7 +65,14 @@ func (s *Service) Act(ctx context.Context, serverID, unit, action string) error 
 		return err
 	}
 	if err := checkExit(res); codeOf(err) == apperr.CmdNeedsRoot {
-		return s.asRoot(ctx, serverID, cmd.String(), err)
+		if s.panelRoot == nil {
+			return s.asRoot(ctx, serverID, cmd.String(), err)
+		}
+		res, err = s.panelRoot.RunPrivileged(ctx, serverID, app, cmd, conn.SystemdUnit, nil)
+		if err != nil {
+			return err
+		}
+		return checkExit(res)
 	} else if err != nil {
 		return err
 	}

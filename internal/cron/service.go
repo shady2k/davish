@@ -76,10 +76,11 @@ type Table struct {
 
 // Service reads and edits crontabs on each server.
 type Service struct {
-	run   Runner
-	conns conn.TransportSource
-	root  Root
-	now   func() time.Time
+	run       Runner
+	conns     conn.TransportSource
+	root      Root
+	panelRoot panelSudoRunner
+	now       func() time.Time
 }
 
 // New creates the service.
@@ -90,6 +91,15 @@ func New(run Runner, conns conn.TransportSource) *Service {
 // List returns the user's jobs, then those of /etc/crontab and
 // /etc/cron.d, with their next runs in the server's zone.
 func (s *Service) List(ctx context.Context, serverID string) (Table, error) {
+	return s.list(ctx, serverID, false)
+}
+
+// ListRoot fetches root's crontab after the panel user explicitly opens it.
+func (s *Service) ListRoot(ctx context.Context, serverID string) (Table, error) {
+	return s.list(ctx, serverID, true)
+}
+
+func (s *Service) list(ctx context.Context, serverID string, openRoot bool) (Table, error) {
 	text, _, err := s.userCrontab(ctx, serverID)
 	if err != nil {
 		return Table{}, err
@@ -105,9 +115,13 @@ func (s *Service) List(ctx context.Context, serverID string) (Table, error) {
 	t := Table{Jobs: []Job{}, Env: []Env{}, Unreadable: []string{}, Zone: loc.String(), Version: version(text)}
 	now := s.now().In(loc)
 	t.add(SourceUser, text, false, now)
-	rootText, _, access, err := s.rootCrontab(ctx, serverID)
-	if err != nil {
-		return Table{}, err
+	var rootText string
+	access := rootLocked
+	if s.panelRoot == nil || openRoot {
+		rootText, _, access, err = s.rootCrontab(ctx, serverID)
+		if err != nil {
+			return Table{}, err
+		}
 	}
 	t.RootLocked = access == rootLocked
 	if access == rootOpen {
@@ -123,7 +137,7 @@ func (s *Service) List(ctx context.Context, serverID string) (Table, error) {
 		if err != nil && fatalFileError(err) {
 			return Table{}, err
 		}
-		if err != nil && access == rootOpen && !errors.Is(err, conn.ErrTruncated) {
+		if err != nil && s.root != nil && access == rootOpen && !errors.Is(err, conn.ErrTruncated) {
 			data, _, err = s.readAsRoot(ctx, serverID, p)
 			if fatalFileError(err) {
 				return Table{}, err

@@ -26,6 +26,13 @@ type Root interface {
 	State(ctx context.Context, serverID string) (string, error)
 }
 
+type panelSudoRunner interface {
+	RunPrivileged(context.Context, string, string, shellx.Command, conn.ExecPrivilege, []byte) (audit.Result, error)
+}
+
+// UsePanelSudo delegates literal crontab commands to the embedded panel host.
+func (s *Service) UsePanelSudo(r panelSudoRunner) { s.panelRoot = r }
+
 // UseRoot lets Cron read what the user may not, and show and edit root's
 // crontab, through r (ADR 0018). Jobs in /etc/crontab and /etc/cron.d
 // stay read-only here; they open in Editor.
@@ -74,6 +81,20 @@ var rootCrontabCmd = shellx.Cmd("crontab", "-u", "root", "-l")
 // The access is noRoot when the user is root (their own crontab is
 // root's) or cannot use sudo.
 func (s *Service) rootCrontab(ctx context.Context, serverID string) (text string, exists bool, access rootAccess, err error) {
+	if s.panelRoot != nil {
+		res, runErr := s.panelRoot.RunPrivileged(ctx, serverID, app, rootCrontabCmd, conn.RootCrontab, nil)
+		if runErr != nil {
+			return "", false, rootLocked, runErr
+		}
+		switch {
+		case res.Exit == 0:
+			return string(res.Stdout), true, rootOpen, nil
+		case strings.Contains(string(res.Stderr), "no crontab for"):
+			return "", false, rootOpen, nil
+		default:
+			return "", false, rootLocked, apperr.New(apperr.CmdNeedsRoot, "cannot read root's crontab")
+		}
+	}
 	if s.root == nil {
 		return "", false, noRoot, nil
 	}

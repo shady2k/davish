@@ -58,10 +58,10 @@ func (s *Service) Plan(ctx context.Context, serverID string, c Change) (Plan, er
 	return p, err
 }
 
-// Apply makes change exactly as confirmed: the plan is worked out again
-// with the confirmed backup name, and must still give the same command
-// from the same crontab. The previous crontab is saved first; if that
-// fails nothing is written.
+var rootCrontabInstall = shellx.Cmd("crontab", "-u", "root", "-")
+
+// Apply checks the confirmed plan against the current crontab before
+// replacing it. Standalone plans with a backup save it before the write.
 func (s *Service) Apply(ctx context.Context, serverID string, c Change, confirmed Plan) error {
 	// The backup is named when the plan is shown, not when it runs: a
 	// second ticking over in between must not change the command.
@@ -81,7 +81,9 @@ func (s *Service) Apply(ctx context.Context, serverID string, c Change, confirme
 		return apperr.New(apperr.FSStale, "the crontab changed since the change was confirmed")
 	}
 	var res audit.Result
-	if c.Source == SourceRoot {
+	if c.Source == SourceRoot && s.panelRoot != nil {
+		res, err = s.panelRoot.RunPrivileged(ctx, serverID, app, rootCrontabInstall, conn.RootCrontab, []byte(text))
+	} else if c.Source == SourceRoot {
 		var access rootAccess
 		res, access, err = s.asRoot(ctx, serverID, p.Command, []byte(text))
 		if err == nil && access != rootOpen {
@@ -171,10 +173,10 @@ func (s *Service) plan(ctx context.Context, serverID string, c Change, stamp tim
 
 	install, list := shellx.Cmd("crontab", "-"), shellx.Cmd("crontab", "-l")
 	if root {
-		install, list = shellx.Cmd("crontab", "-u", "root", "-"), rootCrontabCmd
+		install, list = rootCrontabInstall, rootCrontabCmd
 	}
 	p.Command = install.String()
-	if exists {
+	if exists && (!root || s.panelRoot == nil) {
 		home := rootHome
 		if !root {
 			if home, err = s.home(ctx, serverID); err != nil {
@@ -185,7 +187,11 @@ func (s *Service) plan(ctx context.Context, serverID string, c Change, stamp tim
 		p.Command = list.String() + " > " + shellx.Quote(p.Backup) + " && " + install.String()
 	}
 	if root {
-		p.Sudo = shellx.Cmd("sudo", "sh", "-c", p.Command).String()
+		if s.panelRoot != nil {
+			p.Sudo = shellx.Cmd("sudo", append([]string{"-A", "-k", "-u", "root", "--"}, install.Args()...)...).String()
+		} else {
+			p.Sudo = shellx.Cmd("sudo", "sh", "-c", p.Command).String()
+		}
 	}
 	return p, text, nil
 }

@@ -1,5 +1,6 @@
 // Typed wrappers for the cron bindings (internal/app/cron.go).
 import * as App from '../../../wailsjs/go/app/App'
+import { panelBinding } from './panel'
 
 /** A schedule expanded to the values each field allows; dow 0 is Sunday. */
 export interface Schedule {
@@ -84,6 +85,9 @@ export interface CronRuns {
 
 export const cronList = (serverID: string): Promise<CronTable> =>
   App.CronList(serverID) as Promise<CronTable>
+
+export const cronListRoot = (serverID: string): Promise<CronTable> =>
+  panelBinding<CronTable>('CronListRoot', serverID)
 
 export const cronPlan = (serverID: string, change: CronChange): Promise<CronPlan> =>
   App.CronPlan(serverID, change)

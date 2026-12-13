@@ -57,6 +57,11 @@ func (r *Runner) RunInput(ctx context.Context, serverID, app, line string, stdin
 	return r.exec(ctx, serverID, app, line, conn.ExecRequest{Line: line, Stdin: stdin})
 }
 
+// RunPrivileged asks the panel host to authorize one literal command.
+func (r *Runner) RunPrivileged(ctx context.Context, serverID, app string, cmd shellx.Command, privilege conn.ExecPrivilege, stdin []byte) (Result, error) {
+	return r.exec(ctx, serverID, app, cmd.String(), conn.ExecRequest{Argv: cmd.Args(), Privilege: privilege, Stdin: stdin})
+}
+
 func (r *Runner) exec(ctx context.Context, serverID, app, line string, req conn.ExecRequest) (Result, error) {
 	transport := r.transport.Transport(serverID)
 	if transport == nil {

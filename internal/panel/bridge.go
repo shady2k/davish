@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	bridgeVersion      = "davish-panel-v5"
+	bridgeVersion      = "davish-panel-v6"
 	execOp             = "exec"
 	maxFrame           = 4 << 20
 	readRequestTimeout = 30 * time.Second
@@ -248,7 +248,8 @@ type finiteRequest struct {
 func (r finiteRequest) timeout(ctx context.Context) time.Duration {
 	switch r.Op {
 	case execOp:
-		if audit.IsChanging(ctx) {
+		args, _ := r.Args.(execArguments)
+		if args.Privilege != "" || audit.IsChanging(ctx) {
 			return approvalRequestTimeout
 		}
 	case "file.write", "file.mkdir", "file.rename", "stream.finish":

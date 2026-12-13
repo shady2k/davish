@@ -37,10 +37,22 @@ func (f TransportFor) Transport(id string) Transport { return f(id) }
 
 // ExecRequest supplies either argv or a command line rendered by the caller.
 type ExecRequest struct {
-	Argv  []string
-	Line  string
-	Stdin []byte
+	Argv      []string
+	Line      string
+	Stdin     []byte
+	Privilege ExecPrivilege
 }
+
+// ExecPrivilege names a literal command accepted by the nocx panel host.
+// The transport never acquires or supplies a credential.
+type ExecPrivilege string
+
+const (
+	// SystemdUnit requests control of a named systemd service.
+	SystemdUnit ExecPrivilege = "systemd-unit"
+	// RootCrontab requests a read or replacement of the root crontab.
+	RootCrontab ExecPrivilege = "root-crontab"
+)
 
 // ExecResult is returned only for a complete command response. A nonzero
 // exit status is still a complete response.
