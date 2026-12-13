@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { t } from '../lib/i18n'
   import { onMount, untrack, type Component } from 'svelte'
   import ViewerApp from '../apps/viewer/ViewerApp.svelte'
   import { viewerRequests } from '../apps/viewer/requests.svelte.js'
+  import TransfersApp from '../apps/transfers/TransfersApp.svelte'
   import LogsApp from '../apps/logs/LogsApp.svelte'
   import type { LogSource } from '../lib/api/logs'
   import { logsRequests } from '../lib/wm/intents.svelte.js'
@@ -50,6 +52,7 @@
   let notice = $state('')
   let following = $state(false)
   let viewing = $state(false)
+  let showingTransfers = $state(false)
   let edit = $state<{ serverID: string; path: string; line?: number } | undefined>()
   onMount(() => {
     const stopTransfers = transfers.init(
@@ -68,6 +71,9 @@
       viewerRequests.list.push({ serverID, path })
       viewing = true
     })
+    const stopTransferView = EventsOn('panel:transfers', (serverID) => {
+      if (serverID === win.serverID) showingTransfers = true
+    })
     const stopNotice = EventsOn('panel:notice', (value) => (notice = String(value)))
     const stopEdit = EventsOn('panel:edit', (value) => {
       edit = value as typeof edit
@@ -76,6 +82,7 @@
       stopNotice()
       stopEdit()
       stopTransfers()
+      stopTransferView()
       stopLogs()
       stopViewer()
     }
@@ -89,9 +96,17 @@
     </div>
   {/if}
   {#if Applet}
-    <div class="applet" hidden={!!edit || following || viewing}><Applet {win} /></div>
+    <div class="applet" hidden={!!edit || following || viewing || showingTransfers}>
+      <Applet {win} />
+    </div>
   {:else}
     <p role="status">{reason}</p>
+  {/if}
+  {#if showingTransfers}
+    <div class="applet">
+      <button onclick={() => (showingTransfers = false)}>Back to Files</button>
+      <TransfersApp win={{ ...win, title: t.apps.transfers }} />
+    </div>
   {/if}
   {#if following}
     <div class="applet">
