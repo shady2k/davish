@@ -44,14 +44,18 @@ try {
   servers.list = [serverView(boot)]
   servers.activeId = boot.serverID
   servers.ready = true
-  const unavailable: Record<string, string> = {
-    snippets: 'Saved desktop snippets are unavailable in the Server Panel.',
-    widgets: 'Desktop widgets are unavailable in the Server Panel.',
-  }
-  const reason =
+  let reason =
     app.id === 'ollama' && boot.hostKind === 'ssh'
       ? 'Direct connections to remote Ollama are unavailable in the Server Panel.'
-      : unavailable[app.id]
+      : undefined
+  if (app.id === 'snippets') {
+    try {
+      const { loadSnippets } = await import('./snippets.svelte')
+      await loadSnippets(boot.parentOrigin)
+    } catch (error) {
+      reason = error instanceof Error ? error.message : 'Could not open the Saved commands library.'
+    }
+  }
   const component = reason ? undefined : await loadApp(app)
   mount(Panel, { target, props: { app, component, boot, reason } })
 } catch (error) {
