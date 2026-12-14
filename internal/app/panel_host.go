@@ -297,15 +297,27 @@ func (h *panelHost) streamOllamaEvents(w http.ResponseWriter, r *http.Request) {
 
 // panelRoot leaves authorization and credentials with the coordinator.
 type panelRoot struct {
-	bridge   *panel.Bridge
-	serverID string
+	bridge       *panel.Bridge
+	serverID     string
+	optionalRead bool
 }
 
 func (r panelRoot) Run(ctx context.Context, serverID, _ string, line string, stdin []byte) (audit.Result, error) {
 	if _, err := r.State(ctx, serverID); err != nil {
 		return audit.Result{}, err
 	}
-	return r.bridge.RunRoot(ctx, line, stdin)
+	result, err := r.bridge.RunRoot(ctx, line, stdin)
+	if r.optionalRead {
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
+		var unavailable panel.Failure
+		if errors.As(err, &unavailable) && (unavailable == "policy_denied" || unavailable == "cancelled") {
+			// The ordinary view can still render with the data it could read.
+			return result, apperr.New(apperr.CmdNeedsRoot, "the privileged read was declined")
+		}
+	}
+	return result, err
 }
 
 func (r panelRoot) State(ctx context.Context, serverID string) (string, error) {
@@ -335,6 +347,10 @@ func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessag
 	run := audit.NewRunner(clients, audit.New(panelDiscardEvents{}))
 	a := &App{ctx: ctx, lock: &lock.Service{}}
 	root := panelRoot{bridge: h.bridge, serverID: h.serverID}
+	switch name {
+	case "CronList", "SecurityReport", "ServicesJournal", "DiskOverview":
+		root.optionalRead = true
+	}
 	bindings := map[string]any{}
 	switch h.module {
 	case "services":
