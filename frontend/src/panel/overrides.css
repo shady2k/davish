@@ -24,3 +24,11 @@ html[data-panel-module='snippets'] .panel-toolbar .tool:hover {
   background: var(--row-hover);
   color: var(--fg);
 }
+/* Widgets: a preview is 184 px wide because that is what a small widget is on
+   the desktop. In a frame this narrow, the Docker tile spends most of its width
+   on the badge and cuts the status it exists to show ("No contain…"). The
+   preview takes the width the panel gives it instead, so a status is read
+   whole. */
+html[data-panel-module='widgets'] .preview {
+  width: 100%;
+}
