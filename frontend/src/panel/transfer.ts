@@ -33,9 +33,16 @@ export function transferPickFiles(title: string): Promise<string[]> {
     const input = document.createElement('input')
     input.type = 'file'
     input.multiple = true
+    input.hidden = true
     input.setAttribute('aria-label', title)
-    input.addEventListener('change', () => resolve(remember(input.files)), { once: true })
-    input.addEventListener('cancel', () => resolve([]), { once: true })
+    function finish(ids: string[]) {
+      input.remove()
+      resolve(ids)
+    }
+    input.addEventListener('change', () => finish(remember(input.files)), { once: true })
+    input.addEventListener('cancel', () => finish([]), { once: true })
+    // Keep the input in the document while the native chooser owns the gesture.
+    document.body.append(input)
     input.click()
   })
 }

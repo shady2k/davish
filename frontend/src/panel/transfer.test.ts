@@ -7,18 +7,32 @@ import { transferCancel, transferPickFiles, transferPlanUpload, transferUpload }
 afterEach(() => vi.unstubAllGlobals())
 
 function usePicker(...files: File[]) {
+  let connected = false
   const input = Object.assign(new EventTarget(), {
     files,
     setAttribute() {},
+    remove() {
+      connected = false
+    },
     click() {
-      input.dispatchEvent(new Event('change'))
+      expect(connected).toBe(true)
+      queueMicrotask(() => input.dispatchEvent(new Event(files.length ? 'change' : 'cancel')))
     },
   })
-  vi.stubGlobal('document', { createElement: () => input })
+  vi.stubGlobal('document', {
+    createElement: () => input,
+    body: {
+      append(element: typeof input) {
+        expect(element).toBe(input)
+        connected = true
+      },
+    },
+  })
+  return () => connected
 }
 
 it('plans a picked file in an iframe without the secure-context UUID API', async () => {
-  usePicker(new File(['replacement'], 'collision.txt'))
+  const pickerConnected = usePicker(new File(['replacement'], 'collision.txt'))
   vi.stubGlobal('crypto', {})
   vi.stubGlobal(
     'fetch',
@@ -26,6 +40,7 @@ it('plans a picked file in an iframe without the secure-context UUID API', async
   )
 
   const ids = await transferPickFiles('Upload')
+  expect(pickerConnected()).toBe(false)
   const items = await transferPlanUpload('local', '/tmp', ids)
 
   expect(items).toEqual([
@@ -36,6 +51,12 @@ it('plans a picked file in an iframe without the secure-context UUID API', async
       replaceCommand: 'Replace /tmp/collision.txt',
     }),
   ])
+})
+
+it('releases a native chooser after cancellation', async () => {
+  const pickerConnected = usePicker()
+  expect(await transferPickFiles('Upload')).toEqual([])
+  expect(pickerConnected()).toBe(false)
 })
 
 it('reports progress before the host response and aborts the active upload', async () => {
