@@ -3,6 +3,7 @@ import { landingKey, transfers } from '../lib/stores/transfers.svelte'
 import { toUserError } from './errors'
 import { EventsOn } from './runtime'
 import { transferCancel, transferPickFiles, transferPlanUpload, transferUpload } from './transfer'
+import { uploads } from './uploads.svelte'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -154,6 +155,65 @@ it.each([
     await vi.waitFor(() => expect(done).toHaveBeenCalledWith(message))
   } finally {
     stop()
+  }
+})
+
+it('holds a second upload in the queue and waits for the host after the last byte', async () => {
+  usePicker(new File(['payload'], 'a.txt'), new File(['second payload'], 'b.txt'))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ code: 'not_found' }, { status: 404 })),
+  )
+  const sent: (EventTarget & { upload: EventTarget; send: ReturnType<typeof vi.fn> })[] = []
+  vi.stubGlobal('XMLHttpRequest', function () {
+    const request = Object.assign(new EventTarget(), {
+      upload: new EventTarget(),
+      open: vi.fn(),
+      setRequestHeader: vi.fn(),
+      send: vi.fn(),
+      abort: () => request.dispatchEvent(new Event('abort')),
+      status: 200,
+      response: null,
+    })
+    sent.push(request)
+    return request
+  })
+  const ids = await transferPickFiles('Upload')
+  const [a, b] = await transferUpload(
+    'local',
+    '/tmp',
+    ids.map((local) => ({ local, replace: false })),
+  )
+  assert(a && b)
+  const phaseOf = (id: string) => uploads.list.find((u) => u.id === id)?.phase
+  const [first] = sent
+  assert(first)
+  try {
+    await vi.waitFor(() => expect(first.send).toHaveBeenCalledOnce())
+    // One upload runs; the next waits in the panel's queue and is shown so.
+    expect(uploads.list.filter((u) => u.id === a.id || u.id === b.id)).toMatchObject([
+      { name: 'a.txt', dst: '/tmp/a.txt', phase: 'sending' },
+      { name: 'b.txt', dst: '/tmp/b.txt', phase: 'queued' },
+    ])
+    first.upload.dispatchEvent(Object.assign(new Event('progress'), { loaded: 3 }))
+    expect(uploads.list.find((u) => u.id === a.id)).toMatchObject({
+      done: 3,
+      total: 7,
+      phase: 'sending',
+    })
+    // Every byte is with the host. The file is not written until it answers.
+    first.upload.dispatchEvent(new Event('load'))
+    expect(phaseOf(a.id)).toBe('awaiting')
+    expect(phaseOf(b.id)).toBe('queued')
+    first.dispatchEvent(new Event('load'))
+    await vi.waitFor(() => expect(phaseOf(a.id)).toBeUndefined())
+    const second = sent[1]
+    assert(second)
+    await vi.waitFor(() => expect(second.send).toHaveBeenCalledOnce())
+    expect(phaseOf(b.id)).toBe('sending')
+  } finally {
+    await transferCancel(a.id)
+    await transferCancel(b.id)
   }
 })
 

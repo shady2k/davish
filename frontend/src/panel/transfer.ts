@@ -1,6 +1,7 @@
 import type { Job, UploadItem, UploadRequest } from '../lib/api/transfer'
 import { binding, bindingURL } from './bindings'
 import { emit, showUnavailable } from './runtime'
+import { uploads } from './uploads.svelte'
 
 const picked = new Map<string, File>()
 interface Upload {
@@ -9,7 +10,7 @@ interface Upload {
   started: boolean
 }
 
-const uploads = new Map<string, Upload>()
+const inFlight = new Map<string, Upload>()
 const reservedDestinations = new Map<string, number>()
 let nextFileID = 0
 let uploadQueue = Promise.resolve()
@@ -152,9 +153,14 @@ export async function transferUpload(
         dir: false,
       }
       planned.push({ file, job })
+      // The strip says an upload is queued before the first byte moves.
+      uploads.begin(job)
     }
   } catch (error) {
-    for (const { job } of planned) releaseDestination(destinationKey(job.serverID, job.dst))
+    for (const { job } of planned) {
+      releaseDestination(destinationKey(job.serverID, job.dst))
+      uploads.end(job.id)
+    }
     throw error
   }
   if (planned.length > 0) {
@@ -163,7 +169,7 @@ export async function transferUpload(
   }
   for (const { file, job } of planned) {
     const upload = { job, controller: new AbortController(), started: false }
-    uploads.set(job.id, upload)
+    inFlight.set(job.id, upload)
     uploadQueue = uploadQueue.then(() => uploadFile(upload, file))
   }
   return planned.map(({ job }) => job)
@@ -177,6 +183,7 @@ async function uploadFile(upload: Upload, file: File) {
   upload.started = true
   let error: unknown
   try {
+    uploads.advance(job.id, 0, file.size)
     emit('transfer:progress', { jobID: job.id, done: 0, total: file.size, bps: 0 })
     await new Promise<void>((resolve, reject) => {
       const request = new XMLHttpRequest()
@@ -196,8 +203,13 @@ async function uploadFile(upload: Upload, file: File) {
         else reject(request.response ?? new Error('The panel upload failed.'))
       })
       request.upload.addEventListener('progress', (event) => {
+        uploads.advance(job.id, event.loaded, file.size)
         emit('transfer:progress', { jobID: job.id, done: event.loaded, total: file.size, bps: 0 })
       })
+      // The last byte is handed to the transport here; the host may still be
+      // asking the desktop whether it may act, or writing the file. The strip
+      // says it is waiting rather than calling the upload done.
+      request.upload.addEventListener('load', () => uploads.waiting(job.id))
       signal.addEventListener('abort', abort, { once: true })
       request.send(file)
     })
@@ -205,7 +217,8 @@ async function uploadFile(upload: Upload, file: File) {
   } catch (failure) {
     error = failure
   } finally {
-    uploads.delete(job.id)
+    inFlight.delete(job.id)
+    uploads.end(job.id)
     releaseDestination(destinationKey(job.serverID, job.dst))
   }
   if (signal.aborted) emit('transfer:done', { jobID: job.id, canceled: true })
@@ -229,11 +242,12 @@ export function transferCopy(): Promise<Job[]> {
 }
 
 export async function transferCancel(jobID: string) {
-  const upload = uploads.get(jobID)
+  const upload = inFlight.get(jobID)
   if (!upload) return
   upload.controller.abort()
   if (!upload.started) {
-    uploads.delete(jobID)
+    inFlight.delete(jobID)
+    uploads.end(jobID)
     releaseDestination(destinationKey(upload.job.serverID, upload.job.dst))
     emit('transfer:done', { jobID, canceled: true })
   }
