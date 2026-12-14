@@ -80,7 +80,7 @@ func ServePanel(ctx context.Context, launch PanelLaunch, assets fs.FS, ready fun
 		cancel()
 	}()
 	serverID := "panel"
-	if launch.Module == "monitor" && bridge.HostKind() == "local" {
+	if panelHasMetrics(launch.Module) && bridge.HostKind() == "local" {
 		serverID = sysmon.LocalID
 	}
 	host := &panelHost{bridge: bridge, serverID: serverID, module: launch.Module, log: slog.Default()}
@@ -114,6 +114,10 @@ type panelHost struct {
 	ollamaEvents panelEvents
 }
 
+func panelHasMetrics(module string) bool {
+	return module == "monitor" || module == "widgets"
+}
+
 func (h *panelHost) serveRequest(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, media.Prefix) {
 		if h.media == nil {
@@ -142,7 +146,7 @@ func (h *panelHost) serveRequest(w http.ResponseWriter, r *http.Request) {
 	case name == "OllamaEvents" && h.ollama != nil && len(args) == 0:
 		h.streamOllamaEvents(w, r)
 		return
-	case name == "MonitorWatch" && h.module == "monitor":
+	case name == "MonitorWatch" && panelHasMetrics(h.module):
 		if len(args) == 1 && string(args[0]) == `"`+h.serverID+`"` {
 			h.watchMonitor(w, r)
 			return
@@ -379,6 +383,11 @@ func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessag
 	case "logs":
 		a.logSearch = logs.NewSearcher(run)
 		bindings = map[string]any{"LogsSearch": a.LogsSearch, "LogsAround": a.LogsAround}
+	case "widgets":
+		a.services = svc.New(run)
+		a.docker = docker.New(run)
+		a.docker.UseConns(clients)
+		bindings = map[string]any{"ServicesList": a.ServicesList, "DockerList": a.DockerList}
 	case "monitor":
 		if h.serverID == sysmon.LocalID {
 			return nil, apperr.New(apperr.PlatformUnsupported, "This view is unavailable for the local host")

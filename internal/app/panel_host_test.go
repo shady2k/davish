@@ -40,7 +40,25 @@ func TestPanelRefusesLocalMonitorDetailAndDesktopActions(t *testing.T) {
 	}
 }
 
-func TestPanelFilesRejectUnboundHostsAndUnsupportedWrites(t *testing.T) {
+func TestPanelWidgetsExposeHostReadsButNoActions(t *testing.T) {
+	host := panelHost{module: "widgets", serverID: "panel"}
+	for _, method := range []string{"ServicesList", "DockerList"} {
+		_, err := host.call(t.Context(), method, nil)
+		var refusal *apperr.Error
+		if !errors.As(err, &refusal) || refusal.Code != apperr.InvalidInput {
+			t.Errorf("%s: want admitted binding with wrong arity, got %v", method, err)
+		}
+	}
+	for _, method := range []string{"ServicesAct", "DockerAct", "SettingsSave"} {
+		_, err := host.call(t.Context(), method, nil)
+		var refusal *apperr.Error
+		if !errors.As(err, &refusal) || refusal.Code != apperr.PlatformUnsupported {
+			t.Errorf("%s: want unsupported action, got %v", method, err)
+		}
+	}
+}
+
+func TestPanelFilesRefuseAlternateWritesAndUnboundHost(t *testing.T) {
 	host := panelHost{module: "files", serverID: "panel"}
 	for _, method := range []string{"FilesWrite", "TransferUpload", "SFTPOpenFile"} {
 		if _, err := host.call(t.Context(), method, nil); err == nil {

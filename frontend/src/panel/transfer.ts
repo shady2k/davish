@@ -33,9 +33,16 @@ export function transferPickFiles(title: string): Promise<string[]> {
     const input = document.createElement('input')
     input.type = 'file'
     input.multiple = true
+    input.hidden = true
     input.setAttribute('aria-label', title)
-    input.addEventListener('change', () => resolve(remember(input.files)), { once: true })
-    input.addEventListener('cancel', () => resolve([]), { once: true })
+    function finish(ids: string[]) {
+      input.remove()
+      resolve(ids)
+    }
+    input.addEventListener('change', () => finish(remember(input.files)), { once: true })
+    input.addEventListener('cancel', () => finish([]), { once: true })
+    // Keep the input in the document while the native chooser owns the gesture.
+    document.body.append(input)
     input.click()
   })
 }
@@ -124,6 +131,8 @@ export async function transferUpload(
   dir: string,
   requests: UploadRequest[],
 ): Promise<Job[]> {
+  // Load the stores after the panel has installed its runtime.
+  const { landingKey, transfers } = await import('../lib/stores/transfers.svelte')
   const planned = []
   try {
     for (const { local, replace } of requests) {
@@ -147,6 +156,10 @@ export async function transferUpload(
   } catch (error) {
     for (const { job } of planned) releaseDestination(destinationKey(job.serverID, job.dst))
     throw error
+  }
+  if (planned.length > 0) {
+    // The applet refreshes when a known folder's landing counter changes.
+    transfers.landed[landingKey(serverID, dir)] ??= 0
   }
   for (const { file, job } of planned) {
     const upload = { job, controller: new AbortController(), started: false }

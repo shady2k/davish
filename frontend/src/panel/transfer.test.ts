@@ -1,4 +1,5 @@
 import { afterEach, assert, expect, it, vi } from 'vitest'
+import { landingKey, transfers } from '../lib/stores/transfers.svelte'
 import { toUserError } from './errors'
 import { EventsOn } from './runtime'
 import { transferCancel, transferPickFiles, transferPlanUpload, transferUpload } from './transfer'
@@ -6,18 +7,32 @@ import { transferCancel, transferPickFiles, transferPlanUpload, transferUpload }
 afterEach(() => vi.unstubAllGlobals())
 
 function usePicker(...files: File[]) {
+  let connected = false
   const input = Object.assign(new EventTarget(), {
     files,
     setAttribute() {},
+    remove() {
+      connected = false
+    },
     click() {
-      input.dispatchEvent(new Event('change'))
+      expect(connected).toBe(true)
+      queueMicrotask(() => input.dispatchEvent(new Event(files.length ? 'change' : 'cancel')))
     },
   })
-  vi.stubGlobal('document', { createElement: () => input })
+  vi.stubGlobal('document', {
+    createElement: () => input,
+    body: {
+      append(element: typeof input) {
+        expect(element).toBe(input)
+        connected = true
+      },
+    },
+  })
+  return () => connected
 }
 
 it('plans a picked file in an iframe without the secure-context UUID API', async () => {
-  usePicker(new File(['replacement'], 'collision.txt'))
+  const pickerConnected = usePicker(new File(['replacement'], 'collision.txt'))
   vi.stubGlobal('crypto', {})
   vi.stubGlobal(
     'fetch',
@@ -25,6 +40,7 @@ it('plans a picked file in an iframe without the secure-context UUID API', async
   )
 
   const ids = await transferPickFiles('Upload')
+  expect(pickerConnected()).toBe(false)
   const items = await transferPlanUpload('local', '/tmp', ids)
 
   expect(items).toEqual([
@@ -35,6 +51,12 @@ it('plans a picked file in an iframe without the secure-context UUID API', async
       replaceCommand: 'Replace /tmp/collision.txt',
     }),
   ])
+})
+
+it('releases a native chooser after cancellation', async () => {
+  const pickerConnected = usePicker()
+  expect(await transferPickFiles('Upload')).toEqual([])
+  expect(pickerConnected()).toBe(false)
 })
 
 it('reports progress before the host response and aborts the active upload', async () => {
@@ -132,5 +154,36 @@ it.each([
     await vi.waitFor(() => expect(done).toHaveBeenCalledWith(message))
   } finally {
     stop()
+  }
+})
+
+it('gives Files a landing counter before the first upload can complete', async () => {
+  usePicker(new File(['payload'], 'first.txt'))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ code: 'not_found' }, { status: 404 })),
+  )
+  const request = Object.assign(new EventTarget(), {
+    upload: new EventTarget(),
+    open: vi.fn(),
+    setRequestHeader: vi.fn(),
+    send: vi.fn(),
+    abort: () => request.dispatchEvent(new Event('abort')),
+  })
+  vi.stubGlobal('XMLHttpRequest', function () {
+    return request
+  })
+  const dir = '/first-upload'
+  const key = landingKey('local', dir)
+  expect(transfers.landed[key]).toBeUndefined()
+  const [local] = await transferPickFiles('Upload')
+  assert(local)
+  const [job] = await transferUpload('local', dir, [{ local, replace: false }])
+  assert(job)
+  try {
+    expect(transfers.landed[key]).toBe(0)
+  } finally {
+    await transferCancel(job.id)
+    delete transfers.landed[key]
   }
 })
