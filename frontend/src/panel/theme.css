@@ -8,12 +8,15 @@
    the panel's own surface instead, and under the Light theme that surface is
    light: the tokens the applet resolves as "on dark" follow the body palette,
    or its headings and log statuses are light text on a light pane. The scope is
-   the applet's own declared theme, which main.ts publishes from the registry —
-   not the whole frame, because a dark surface inside a light applet is the
-   applet's own. A widget preview keeps its dark card and the on-dark palette
+   the applet's own container, which Panel.svelte marks with the theme that
+   applet declares in the registry — not the frame, because the frame shows one
+   applet at a time and opens another (Logs over Docker, the Viewer over Files)
+   without reloading, and not the panel's own chrome, which is drawn on the
+   frame's surface either way. A dark surface inside a light applet is the
+   applet's own: a widget preview keeps its dark card and the on-dark palette
    that belongs to it, so its numbers are never drawn in their background's
    colour. */
-:root[data-theme='light'][data-panel-applet-theme='dark'] {
+:root[data-theme='light'] [data-panel-applet-theme='dark'] {
   --fg-on-dark: var(--fg);
   --fg-on-dark-muted: var(--fg-muted);
   --tab-active-dark: var(--tab-active-light);

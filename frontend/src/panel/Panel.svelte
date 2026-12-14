@@ -8,7 +8,8 @@
   import LogsApp from '../apps/logs/LogsApp.svelte'
   import type { LogSource } from '../lib/api/logs'
   import { logsRequests } from '../lib/wm/intents.svelte.js'
-  import type { AppDef, AppProps } from '../apps/types'
+  import { getApp } from '../apps/registry'
+  import type { AppDef, AppId, AppProps } from '../apps/types'
   import { transfers } from '../lib/stores/transfers.svelte'
   import { setWindowContext } from '../lib/wm/context'
   import type { WindowState } from '../lib/wm/windowManager.svelte'
@@ -21,6 +22,14 @@
 
   /** How many uploads the strip names before it counts the rest. */
   const SHOWN = 2
+
+  /**
+   * The theme the applet was written for, as the registry declares it.
+   * theme.css resolves the on-dark palette by this scope alone, so it is what
+   * keeps a dark cockpit — Logs opened over Docker, the Viewer over Files —
+   * dark inside a panel the Light theme paints light.
+   */
+  const themeOf = (id: AppId): 'light' | 'dark' => getApp(id)?.theme ?? 'light'
   const PHASE: Record<UploadPhase, string> = {
     queued: 'Waiting to upload',
     sending: 'Uploading',
@@ -119,6 +128,7 @@
   {#if Applet}
     <div
       class="applet"
+      data-panel-applet-theme={app.theme}
       hidden={!!edit || following || viewing || showingTransfers || !!collectorUnavailable}
     >
       <Applet {win} />
@@ -127,24 +137,24 @@
     <p role="status">{reason}</p>
   {/if}
   {#if collectorUnavailable}
-    <div class="applet">
+    <div class="applet" data-panel-applet-theme={app.theme}>
       <Empty icon="monitor" title={collectorUnavailable} />
     </div>
   {/if}
   {#if showingTransfers}
-    <div class="applet">
+    <div class="applet" data-panel-applet-theme={themeOf('transfers')}>
       <button onclick={() => (showingTransfers = false)}>Back to Files</button>
       <TransfersApp win={{ ...win, title: t.apps.transfers }} />
     </div>
   {/if}
   {#if following}
-    <div class="applet">
+    <div class="applet" data-panel-applet-theme={themeOf('logs')}>
       <button onclick={() => (following = false)}>Back to {app.label}</button>
       <LogsApp {win} />
     </div>
   {/if}
   {#if viewing}
-    <div class="applet">
+    <div class="applet" data-panel-applet-theme={themeOf('viewer')}>
       <button onclick={() => (viewing = false)}>Back to Files</button>
       <ViewerApp {win} />
     </div>
