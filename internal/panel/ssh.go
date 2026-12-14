@@ -70,13 +70,20 @@ type commandResult struct {
 	Error  Failure `json:"error"`
 }
 
-func (b *Bridge) execCommand(ctx context.Context, line string, stdin []byte) (commandResult, error) {
+// RunRoot runs a panel command through the host's protected exec flow.
+func (b *Bridge) RunRoot(ctx context.Context, line string, stdin []byte) (audit.Result, error) {
+	reply, err := b.execCommand(ctx, line, stdin, "root")
+	return audit.Result{Stdout: reply.Stdout, Stderr: reply.Stderr, Exit: int(reply.Exit)}, err
+}
+
+func (b *Bridge) execCommand(ctx context.Context, line string, stdin []byte, privilege string) (commandResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	raw, err := b.request(ctx, "exec", struct {
-		Line  string `json:"line"`
-		Stdin []byte `json:"stdin,omitempty"`
-	}{line, stdin})
+		Line      string `json:"line"`
+		Stdin     []byte `json:"stdin,omitempty"`
+		Privilege string `json:"privilege,omitempty"`
+	}{line, stdin, privilege})
 	if err != nil {
 		return commandResult{}, err
 	}
@@ -256,5 +263,5 @@ func (b *Bridge) runSSHCommand(ctx context.Context, input io.Reader, line string
 	if len(stdin) > maxStdin {
 		return commandResult{}, Failure("limit_exceeded")
 	}
-	return b.execCommand(ctx, line, stdin)
+	return b.execCommand(ctx, line, stdin, "")
 }

@@ -77,7 +77,7 @@ func TestBridgeDeadlineCancelsExecAndLogStream(t *testing.T) {
 		run        func(context.Context, *Bridge) error
 	}{
 		{"exec", "exec.cancel", func(ctx context.Context, bridge *Bridge) error {
-			_, err := bridge.execCommand(ctx, "true", nil)
+			_, err := bridge.execCommand(ctx, "true", nil, "")
 			return err
 		}},
 		{"stream.open", "stream.cancel", func(ctx context.Context, bridge *Bridge) error {

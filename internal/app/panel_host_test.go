@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/cron"
 	"davish/internal/diag"
 	"davish/internal/ollama"
 	"davish/internal/panel"
@@ -58,7 +60,7 @@ func TestPanelWidgetsExposeHostReadsButNoActions(t *testing.T) {
 
 func TestPanelFilesRefuseAlternateWritesAndUnboundHost(t *testing.T) {
 	host := panelHost{module: "files", serverID: "panel"}
-	for _, method := range []string{"FilesWrite", "FilesSaveAsRoot", "TransferUpload", "SFTPOpenFile"} {
+	for _, method := range []string{"FilesWrite", "TransferUpload", "SFTPOpenFile"} {
 		if _, err := host.call(t.Context(), method, nil); err == nil {
 			t.Errorf("alternate write %s was admitted", method)
 		}
@@ -113,7 +115,7 @@ func panelTestSocket(t *testing.T, reply func(panelTestRequest) map[string]any) 
 		dec, enc := json.NewDecoder(conn), json.NewEncoder(conn)
 		var req panelTestRequest
 		if dec.Decode(&req) != nil || req.Op != "hello" ||
-			enc.Encode(map[string]string{"op": "hello", "version": "davish-panel-v7", "hostKind": "ssh"}) != nil {
+			enc.Encode(map[string]string{"op": "hello", "version": "davish-panel-v8", "hostKind": "ssh"}) != nil {
 			return
 		}
 		for {
@@ -139,6 +141,69 @@ func panelTestSocket(t *testing.T, reply func(panelTestRequest) map[string]any) 
 	return bridge
 }
 
+func TestPanelCronEditsRootCrontabThroughProtectedExec(t *testing.T) {
+	const original = "@daily /usr/bin/true\n"
+	requests := make(chan panelTestRequest, 8)
+	bridge := panelTestSocket(t, func(req panelTestRequest) map[string]any {
+		requests <- req
+		return map[string]any{"op": req.Op, "stdout": []byte(original)}
+	})
+	host := panelHost{module: "cron", serverID: "panel", bridge: bridge}
+	change, err := json.Marshal(cron.Change{Source: cron.SourceRoot, Op: cron.OpAdd, Schedule: "@hourly", Command: "/usr/bin/true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []json.RawMessage{json.RawMessage(`"panel"`), change}
+	planValue, err := host.call(t.Context(), "CronPlan", args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := planValue.(cron.Plan)
+	if !strings.HasPrefix(plan.Command, "crontab -u root -l > ") ||
+		!strings.HasSuffix(plan.Command, " && crontab -u root -") || plan.Backup == "" {
+		t.Fatalf("invalid backup plan: %+v", plan)
+	}
+	planJSON, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.call(t.Context(), "CronApply", append(args, planJSON)); err != nil {
+		t.Fatal(err)
+	}
+	for i, line := range []string{"crontab -u root -l", "crontab -u root -l", plan.Command} {
+		select {
+		case req := <-requests:
+			var frame struct {
+				Line      string
+				Stdin     []byte
+				Privilege string
+			}
+			decoder := json.NewDecoder(strings.NewReader(string(req.Args)))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&frame); err != nil || req.Op != "exec" || frame.Privilege != "root" || frame.Line != line {
+				t.Fatalf("unexpected protected request: %s %s (%v)", req.Op, req.Args, err)
+			}
+			if i == 2 && string(frame.Stdin) != original+"@hourly /usr/bin/true\n" {
+				t.Fatalf("incorrect crontab stdin: %q", frame.Stdin)
+			}
+		default:
+			t.Fatalf("protected request for %q was missing", line)
+		}
+	}
+	if len(requests) != 0 {
+		t.Fatal("the applet dispatched an extra operation")
+	}
+}
+
+func TestPanelDatabasePrepareRequiresSplitPrivileges(t *testing.T) {
+	root := panelRoot{serverID: "panel"}
+	line, stdin, err := root.Prepare(t.Context(), "panel", "database", "pg_dump")
+	var refusal *apperr.Error
+	if line != "" || len(stdin) != 0 || !errors.As(err, &refusal) || refusal.Code != apperr.CmdNeedsRoot {
+		t.Fatalf("Prepare = %q, %q, %v", line, stdin, err)
+	}
+}
+
 func TestPanelSSHPolicyDenialReachesBinding(t *testing.T) {
 	bridge := panelTestSocket(t, func(req panelTestRequest) map[string]any {
 		return map[string]any{"op": req.Op, "error": "policy_denied"}
@@ -155,6 +220,159 @@ func TestPanelSSHPolicyDenialReachesBinding(t *testing.T) {
 	if w.Code != http.StatusBadGateway || failure.Code != "policy_denied" {
 		t.Fatalf("ServicesList = %d %s, want policy_denied", w.Code, w.Body)
 	}
+}
+
+func TestPanelOptionalRootReadsKeepOrdinaryView(t *testing.T) {
+	for _, tc := range []struct {
+		module, binding, args, stdout, stderr, visible string
+	}{
+		{"cron", "CronList", `["panel"]`, "@daily /usr/bin/true\n", "", `"command":"/usr/bin/true"`},
+		{"security", "SecurityReport", `["panel"]`, "1000\n", "", `"asRoot":false`},
+		{"services", "ServicesJournal", `["panel","demo.service"]`, "ordinary entry\n", "not seeing messages from other users", `"lines":["ordinary entry"]`},
+		{"disk", "DiskOverview", `["panel","/data",""]`, "as:user\x00--files--\x0010\t/data/fixture\x00", "", `"path":"/data/fixture"`},
+		{"disk", "DiskCleanups", `["panel"]`, "1000\n--logs--\n100 1\n", "", `"id":"logs"`},
+		{"disk", "DiskPreview", `["panel","logs"]`, "10\t/var/log/fixture.log\x00", "", `"path":"/var/log/fixture.log"`},
+		{"ollama", "OllamaFind", `["panel"]`, "#docker\nyes\n", "", `"docker":"denied"`},
+	} {
+		for _, refusal := range []string{"policy_denied", "cancelled"} {
+			t.Run(tc.binding+"/"+refusal, func(t *testing.T) {
+				root := make(chan struct{}, 1)
+				bridge := panelTestSocket(t, func(req panelTestRequest) map[string]any {
+					switch req.Op {
+					case "file.home":
+						return map[string]any{"op": req.Op, "value": "/home/panel"}
+					case "file.readlink", "file.stat", "file.list":
+						return map[string]any{"op": req.Op, "error": "not_found"}
+					case "exec":
+						frame := panelTestExecFrame(t, req)
+						if frame.Privilege == "root" {
+							if tc.binding == "DiskOverview" && !strings.Contains(frame.Line, "sh -c") {
+								t.Errorf("root overview did not use the nested shell: %q", frame.Line)
+							}
+							select {
+							case root <- struct{}{}:
+							default:
+								t.Error("extra privileged exec")
+							}
+							return map[string]any{"op": req.Op, "error": refusal}
+						}
+						if tc.module == "ollama" && !strings.Contains(frame.Line, "#docker") {
+							return map[string]any{"op": req.Op, "exit": 1, "stderr": []byte("docker permission denied")}
+						}
+						return map[string]any{"op": req.Op, "stdout": []byte(tc.stdout), "stderr": []byte(tc.stderr)}
+					default:
+						t.Errorf("unexpected request %s", req.Op)
+						return map[string]any{"op": req.Op, "error": "unsupported"}
+					}
+				})
+				host := panelHost{module: tc.module, serverID: "panel", bridge: bridge, log: slog.Default()}
+				if tc.module == "ollama" {
+					host.useLocalOllama(t.Context())
+					t.Cleanup(host.ollama.Close)
+				}
+				w := panelTestBinding(t, &host, tc.binding, tc.args)
+				if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.visible) {
+					t.Fatalf("%s = %d %s, want ordinary data %s", tc.binding, w.Code, w.Body, tc.visible)
+				}
+				select {
+				case <-root:
+				default:
+					t.Fatal("fixture did not exercise refusal of a privileged read")
+				}
+			})
+		}
+	}
+}
+
+func TestPanelServicesActRetriesAsRoot(t *testing.T) {
+	seen := make(chan string, 2)
+	bridge := panelTestSocket(t, func(req panelTestRequest) map[string]any {
+		frame := panelTestExecFrame(t, req)
+		if frame.Line != "systemctl restart demo.service" {
+			t.Errorf("unexpected command %q", frame.Line)
+		}
+		select {
+		case seen <- frame.Privilege:
+		default:
+			t.Error("extra exec")
+		}
+		if frame.Privilege == "" {
+			return map[string]any{"op": req.Op, "exit": 1, "stderr": []byte("Interactive authentication required.")}
+		}
+		return map[string]any{"op": req.Op}
+	})
+	host := panelHost{module: "services", serverID: "panel", bridge: bridge}
+	w := panelTestBinding(t, &host, "ServicesAct", `["panel","demo.service","restart"]`)
+	if w.Code != http.StatusOK || len(seen) != 2 || <-seen != "" || <-seen != "root" {
+		t.Fatalf("ServicesAct = %d %s, want ordinary exec followed by protected exec", w.Code, w.Body)
+	}
+}
+
+func TestPanelFilesAsRootPreservesExplicitRefusal(t *testing.T) {
+	for _, binding := range []string{"FilesListAsRoot", "FilesReadAsRoot", "FilesSaveAsRoot"} {
+		t.Run(binding, func(t *testing.T) {
+			bridge := panelTestSocket(t, func(req panelTestRequest) map[string]any {
+				switch req.Op {
+				case "file.home":
+					return map[string]any{"op": req.Op, "value": "/home/panel"}
+				case "file.stat", "file.lstat":
+					var arg struct{ Path string }
+					if err := json.Unmarshal(req.Args, &arg); err != nil {
+						t.Errorf("invalid stat request: %v", err)
+					}
+					mode := uint32(0o40755)
+					if arg.Path == "/data/fixture" {
+						mode = 0o100600
+					}
+					meta := panel.FileMetadata{Path: arg.Path, Mode: mode}
+					return map[string]any{"op": req.Op, "value": meta}
+				}
+				frame := panelTestExecFrame(t, req)
+				if frame.Privilege != "root" || !strings.Contains(frame.Line, "/data/fixture") || (binding == "FilesSaveAsRoot" && string(frame.Stdin) != "saved") {
+					t.Errorf("unexpected protected files request: %+v", frame)
+				}
+				return map[string]any{"op": req.Op, "error": "policy_denied"}
+			})
+			host := panelHost{module: "files", serverID: "panel", bridge: bridge, log: slog.Default()}
+			args := `["panel","/data/fixture"]`
+			if binding == "FilesSaveAsRoot" {
+				plan := panelTestBinding(t, &host, "FilesPlanSaveAsRoot", `["panel","/data/fixture",{}]`)
+				if plan.Code != http.StatusOK {
+					t.Fatalf("FilesPlanSaveAsRoot = %d %s", plan.Code, plan.Body)
+				}
+				args = `["panel","/data/fixture","c2F2ZWQ=",{},` + strings.TrimSpace(plan.Body.String()) + `]`
+			}
+			w := panelTestBinding(t, &host, binding, args)
+			if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), `"code":"policy_denied"`) {
+				t.Fatalf("%s = %d %s, want explicit policy refusal", binding, w.Code, w.Body)
+			}
+		})
+	}
+}
+
+func panelTestBinding(t *testing.T, host *panelHost, binding, args string) *httptest.ResponseRecorder {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/bindings/"+binding, strings.NewReader(args))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	host.serveRequest(w, r)
+	return w
+}
+
+type panelTestCommand struct {
+	Line, Privilege string
+	Stdin           []byte
+}
+
+func panelTestExecFrame(t *testing.T, req panelTestRequest) panelTestCommand {
+	t.Helper()
+	var frame panelTestCommand
+	if err := json.Unmarshal(req.Args, &frame); err != nil || req.Op != "exec" {
+		t.Errorf("unexpected request: %s %s (%v)", req.Op, req.Args, err)
+	}
+	return frame
 }
 
 func TestPanelFilesBindingsUseOnlyHostFileOperations(t *testing.T) {
