@@ -43,8 +43,10 @@
     busy = true
     notice = null
     try {
-      // A refused write leaves the version as it was: the editor still holds
-      // what it opened, and the next save is offered against that same version.
+      // A refused write leaves the editor exactly as it was: the version it
+      // opened, and the edits still unsaved. Clearing `dirty` on a refusal
+      // disables Save and enables Back to Files, so the person can walk out of
+      // an applet whose buffer was never written.
       const result = await saveFile(
         () =>
           binding<{ version: string }>(
@@ -57,7 +59,7 @@
         version,
       )
       version = result.version
-      dirty = read() !== current
+      if (result.saved) dirty = read() !== current
       notice = result.notice
     } finally {
       busy = false
