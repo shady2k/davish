@@ -4,7 +4,9 @@
   import { detectLanguage } from '../apps/editor/languages'
   import { decodeBase64, encodeBase64 } from '../lib/api/base64'
   import { binding } from './bindings'
-  import { toUserError } from './errors'
+  import Notice from './Notice.svelte'
+  import { refusalNotice, type PanelNotice } from './notice'
+  import { saveFile } from './save'
 
   let {
     serverID,
@@ -19,7 +21,7 @@
   } = $props()
   let doc = $state<string>()
   let version = $state('')
-  let message = $state('')
+  let notice = $state<PanelNotice | null>(null)
   let busy = $state(false)
   let dirty = $state(false)
   let read = () => doc ?? ''
@@ -31,7 +33,7 @@
         version = file.version
       })
       .catch((error: unknown) => {
-        message = toUserError(error).message
+        notice = refusalNotice(error)
       })
   })
 
@@ -39,20 +41,26 @@
     if (busy || !version || !dirty) return
     const current = read()
     busy = true
-    message = ''
+    notice = null
     try {
-      const saved = await binding<{ version: string }>(
-        'FilesSave',
-        serverID,
-        path,
-        encodeBase64(new TextEncoder().encode(current)),
-        { version },
+      // A refused write leaves the editor exactly as it was: the version it
+      // opened, and the edits still unsaved. Clearing `dirty` on a refusal
+      // disables Save and enables Back to Files, so the person can walk out of
+      // an applet whose buffer was never written.
+      const result = await saveFile(
+        () =>
+          binding<{ version: string }>(
+            'FilesSave',
+            serverID,
+            path,
+            encodeBase64(new TextEncoder().encode(current)),
+            { version },
+          ),
+        version,
       )
-      version = saved.version
-      dirty = read() !== current
-      message = 'Saved'
-    } catch (error) {
-      message = toUserError(error).message
+      version = result.version
+      if (result.saved) dirty = read() !== current
+      notice = result.notice
     } finally {
       busy = false
     }
@@ -67,8 +75,8 @@
   <span>{path}</span>
   <button disabled={busy || !dirty} onclick={() => void save()}>Save</button>
 </header>
-{#if message}
-  <p class="message" role="status">{message}</p>
+{#if notice}
+  <Notice {notice} />
 {/if}
 {#if doc !== undefined}
   <div class="editor">
@@ -94,14 +102,6 @@
   header span {
     overflow-wrap: anywhere;
     flex: 1;
-  }
-  /* The save's own word sits on the panel's content axis, under the path it
-     is about, instead of against the frame's edge. */
-  .message {
-    margin: 0 0 8px;
-    padding: 0 var(--panel-gutter);
-    font-size: var(--text-sm);
-    color: var(--fg-muted);
   }
   .editor {
     flex: 1;

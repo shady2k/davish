@@ -1,7 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n'
   import Empty from '../lib/ui/Empty.svelte'
-  import Icon from '../lib/ui/Icon.svelte'
   import { onMount, untrack, type Component } from 'svelte'
   import ViewerApp from '../apps/viewer/ViewerApp.svelte'
   import { viewerRequests } from '../apps/viewer/requests.svelte.js'
@@ -9,18 +8,28 @@
   import LogsApp from '../apps/logs/LogsApp.svelte'
   import type { LogSource } from '../lib/api/logs'
   import { logsRequests } from '../lib/wm/intents.svelte.js'
-  import type { AppDef, AppProps } from '../apps/types'
+  import { getApp } from '../apps/registry'
+  import type { AppDef, AppId, AppProps } from '../apps/types'
   import { transfers } from '../lib/stores/transfers.svelte'
   import { setWindowContext } from '../lib/wm/context'
   import type { WindowState } from '../lib/wm/windowManager.svelte'
   import type { Bootstrap } from './bindings'
   import Editor from './Editor.svelte'
+  import Notice from './Notice.svelte'
   import { failureNotice, infoNotice, type PanelNotice } from './notice'
   import { EventsOn } from './runtime'
   import { uploadPercent, uploads, type UploadPhase } from './uploads.svelte'
 
   /** How many uploads the strip names before it counts the rest. */
   const SHOWN = 2
+
+  /**
+   * The theme the applet was written for, as the registry declares it.
+   * theme.css resolves the on-dark palette by this scope alone, so it is what
+   * keeps a dark cockpit — Logs opened over Docker, the Viewer over Files —
+   * dark inside a panel the Light theme paints light.
+   */
+  const themeOf = (id: AppId): 'light' | 'dark' => getApp(id)?.theme ?? 'light'
   const PHASE: Record<UploadPhase, string> = {
     queued: 'Waiting to upload',
     sending: 'Uploading',
@@ -114,19 +123,12 @@
 
 <main>
   {#if notice}
-    <div
-      class="notice"
-      class:error={notice.tone === 'error'}
-      role={notice.tone === 'error' ? 'alert' : 'status'}
-    >
-      <Icon name={notice.tone === 'error' ? 'warning' : 'info'} size={14} strokeWidth={2.2} />
-      <span>{notice.message}</span>
-      <button onclick={() => (notice = null)}>Dismiss</button>
-    </div>
+    <Notice {notice} dismiss={() => (notice = null)} />
   {/if}
   {#if Applet}
     <div
       class="applet"
+      data-panel-applet-theme={app.theme}
       hidden={!!edit || following || viewing || showingTransfers || !!collectorUnavailable}
     >
       <Applet {win} />
@@ -135,24 +137,24 @@
     <p role="status">{reason}</p>
   {/if}
   {#if collectorUnavailable}
-    <div class="applet">
+    <div class="applet" data-panel-applet-theme={app.theme}>
       <Empty icon="monitor" title={collectorUnavailable} />
     </div>
   {/if}
   {#if showingTransfers}
-    <div class="applet">
+    <div class="applet" data-panel-applet-theme={themeOf('transfers')}>
       <button onclick={() => (showingTransfers = false)}>Back to Files</button>
       <TransfersApp win={{ ...win, title: t.apps.transfers }} />
     </div>
   {/if}
   {#if following}
-    <div class="applet">
+    <div class="applet" data-panel-applet-theme={themeOf('logs')}>
       <button onclick={() => (following = false)}>Back to {app.label}</button>
       <LogsApp {win} />
     </div>
   {/if}
   {#if viewing}
-    <div class="applet">
+    <div class="applet" data-panel-applet-theme={themeOf('viewer')}>
       <button onclick={() => (viewing = false)}>Back to Files</button>
       <ViewerApp {win} />
     </div>
@@ -211,46 +213,6 @@
   }
   .applet[hidden] {
     display: none;
-  }
-  .notice {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--divider);
-    font-size: var(--text-sm);
-  }
-  /* A refusal is an error: the surface tint, the danger border and the warning
-     icon carry the tone in both themes, so it cannot be read as body text. */
-  .notice.error {
-    margin: 8px 8px 0;
-    padding: 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
-    border-radius: var(--control-radius);
-    background: color-mix(in srgb, var(--danger) 10%, transparent);
-  }
-  .notice :global(svg) {
-    flex-shrink: 0;
-    color: var(--accent);
-  }
-  .notice.error :global(svg) {
-    color: var(--danger);
-  }
-  .notice span {
-    flex: 1;
-    min-width: 0;
-  }
-  .notice button {
-    border: 0;
-    background: none;
-    padding: 2px 6px;
-    border-radius: var(--control-radius);
-    color: var(--accent);
-    font-weight: 600;
-  }
-  .notice button:hover {
-    background: var(--accent-soft);
   }
   .uploads {
     flex-shrink: 0;
