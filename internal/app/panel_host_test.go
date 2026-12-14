@@ -17,6 +17,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/cron"
 	"davish/internal/diag"
 	"davish/internal/ollama"
 	"davish/internal/panel"
@@ -38,9 +39,9 @@ func TestPanelRefusesLocalMonitorDetailAndDesktopActions(t *testing.T) {
 	}
 }
 
-func TestPanelFilesRefuseAlternateWritesAndUnboundHost(t *testing.T) {
+func TestPanelFilesRejectUnboundHostsAndUnsupportedWrites(t *testing.T) {
 	host := panelHost{module: "files", serverID: "panel"}
-	for _, method := range []string{"FilesWrite", "FilesSaveAsRoot", "TransferUpload", "SFTPOpenFile"} {
+	for _, method := range []string{"FilesWrite", "TransferUpload", "SFTPOpenFile"} {
 		if _, err := host.call(t.Context(), method, nil); err == nil {
 			t.Errorf("alternate write %s was admitted", method)
 		}
@@ -95,7 +96,7 @@ func panelTestSocket(t *testing.T, reply func(panelTestRequest) map[string]any) 
 		dec, enc := json.NewDecoder(conn), json.NewEncoder(conn)
 		var req panelTestRequest
 		if dec.Decode(&req) != nil || req.Op != "hello" ||
-			enc.Encode(map[string]string{"op": "hello", "version": "davish-panel-v7", "hostKind": "ssh"}) != nil {
+			enc.Encode(map[string]string{"op": "hello", "version": "davish-panel-v8", "hostKind": "ssh"}) != nil {
 			return
 		}
 		for {
@@ -119,6 +120,69 @@ func panelTestSocket(t *testing.T, reply func(panelTestRequest) map[string]any) 
 	}
 	t.Cleanup(func() { _ = bridge.Close() })
 	return bridge
+}
+
+func TestPanelCronEditsRootCrontabThroughProtectedExec(t *testing.T) {
+	const original = "@daily /usr/bin/true\n"
+	requests := make(chan panelTestRequest, 8)
+	bridge := panelTestSocket(t, func(req panelTestRequest) map[string]any {
+		requests <- req
+		return map[string]any{"op": req.Op, "stdout": []byte(original)}
+	})
+	host := panelHost{module: "cron", serverID: "panel", bridge: bridge}
+	change, err := json.Marshal(cron.Change{Source: cron.SourceRoot, Op: cron.OpAdd, Schedule: "@hourly", Command: "/usr/bin/true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []json.RawMessage{json.RawMessage(`"panel"`), change}
+	planValue, err := host.call(t.Context(), "CronPlan", args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := planValue.(cron.Plan)
+	if !strings.HasPrefix(plan.Command, "crontab -u root -l > ") ||
+		!strings.HasSuffix(plan.Command, " && crontab -u root -") || plan.Backup == "" {
+		t.Fatalf("invalid backup plan: %+v", plan)
+	}
+	planJSON, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.call(t.Context(), "CronApply", append(args, planJSON)); err != nil {
+		t.Fatal(err)
+	}
+	for i, line := range []string{"crontab -u root -l", "crontab -u root -l", plan.Command} {
+		select {
+		case req := <-requests:
+			var frame struct {
+				Line      string
+				Stdin     []byte
+				Privilege string
+			}
+			decoder := json.NewDecoder(strings.NewReader(string(req.Args)))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&frame); err != nil || req.Op != "exec" || frame.Privilege != "root" || frame.Line != line {
+				t.Fatalf("unexpected protected request: %s %s (%v)", req.Op, req.Args, err)
+			}
+			if i == 2 && string(frame.Stdin) != original+"@hourly /usr/bin/true\n" {
+				t.Fatalf("incorrect crontab stdin: %q", frame.Stdin)
+			}
+		default:
+			t.Fatalf("protected request for %q was missing", line)
+		}
+	}
+	if len(requests) != 0 {
+		t.Fatal("the applet dispatched an extra operation")
+	}
+}
+
+func TestPanelDatabasePrepareRequiresSplitPrivileges(t *testing.T) {
+	root := panelRoot{serverID: "panel"}
+	line, stdin, err := root.Prepare(t.Context(), "panel", "database", "pg_dump")
+	var refusal *apperr.Error
+	if line != "" || len(stdin) != 0 || !errors.As(err, &refusal) || refusal.Code != apperr.CmdNeedsRoot {
+		t.Fatalf("Prepare = %q, %q, %v", line, stdin, err)
+	}
 }
 
 func TestPanelSSHPolicyDenialReachesBinding(t *testing.T) {

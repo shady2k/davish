@@ -39,6 +39,7 @@ import (
 	"davish/internal/security"
 	"davish/internal/shellx"
 	"davish/internal/sshkeys"
+	"davish/internal/sudo"
 	"davish/internal/svc"
 
 	"github.com/pkg/sftp"
@@ -89,6 +90,7 @@ func ServePanel(ctx context.Context, launch PanelLaunch, assets fs.FS, ready fun
 		auditLog := audit.New(panelDiscardEvents{})
 		host.ollama = ollama.New(clients, panelOllamaDiscovery{clients: clients, log: auditLog},
 			auditLog, host.ollamaEvents, ollama.Options{Dial: host.dialLocalOllama})
+		host.ollama.UseRoot(panelRoot{bridge: bridge, serverID: serverID})
 		defer host.ollama.Close()
 	}
 	if launch.Module == "files" {
@@ -293,15 +295,51 @@ func (h *panelHost) streamOllamaEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// panelRoot leaves authorization and credentials with the coordinator.
+type panelRoot struct {
+	bridge   *panel.Bridge
+	serverID string
+}
+
+func (r panelRoot) Run(ctx context.Context, serverID, _ string, line string, stdin []byte) (audit.Result, error) {
+	if _, err := r.State(ctx, serverID); err != nil {
+		return audit.Result{}, err
+	}
+	return r.bridge.RunRoot(ctx, line, stdin)
+}
+
+func (r panelRoot) State(ctx context.Context, serverID string) (string, error) {
+	if serverID != r.serverID {
+		return "", apperr.New(apperr.InvalidInput, "panel is bound to one host")
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	select {
+	case <-r.bridge.Done():
+		return "", panel.Failure("disconnected")
+	default:
+		// The applet can submit a request without collecting a password.
+		// The coordinator and host still decide each invocation.
+		return sudo.Ready, nil
+	}
+}
+
+func (r panelRoot) Prepare(context.Context, string, string, string) (string, []byte, error) {
+	return "", nil, apperr.New(apperr.CmdNeedsRoot, "database backup and restore require split privileges")
+}
+
 func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessage) (any, error) {
 	clients := &panelClients{ctx: ctx, bridge: h.bridge, id: h.serverID, monitor: h.module == "monitor"}
 	defer clients.release()
 	run := audit.NewRunner(clients, audit.New(panelDiscardEvents{}))
 	a := &App{ctx: ctx, lock: &lock.Service{}}
+	root := panelRoot{bridge: h.bridge, serverID: h.serverID}
 	bindings := map[string]any{}
 	switch h.module {
 	case "services":
 		a.services = svc.New(run)
+		a.services.UseRoot(root)
 		bindings = map[string]any{
 			"ServicesList": a.ServicesList, "ServicesStatus": a.ServicesStatus,
 			"ServicesJournal": a.ServicesJournal, "ServicesPlan": a.ServicesPlan,
@@ -310,6 +348,7 @@ func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessag
 		}
 	case "docker":
 		a.docker = docker.New(run)
+		a.docker.UseRoot(root)
 		a.docker.UseConns(clients)
 		bindings = map[string]any{
 			"DockerList": a.DockerList, "DockerStats": a.DockerStats, "DockerInspect": a.DockerInspect,
@@ -335,6 +374,7 @@ func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessag
 		}
 	case "cron":
 		a.cron = cron.New(run, clients)
+		a.cron.UseRoot(root)
 		bindings = map[string]any{
 			"CronList": a.CronList, "CronPlan": a.CronPlan,
 			"CronApply": a.CronApply, "CronRuns": a.CronRuns,
@@ -342,7 +382,10 @@ func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessag
 		}
 	case "nginx":
 		a.nginx = nginx.New(run, clients, panelDiscardEvents{})
-		a.nginx.UseEngine(docker.New(run))
+		a.nginx.UseRoot(root)
+		engine := docker.New(run)
+		engine.UseRoot(root)
+		a.nginx.UseEngine(engine)
 		bindings = map[string]any{
 			"NginxList": a.NginxList, "NginxPlanToggle": a.NginxPlanToggle,
 			"NginxToggle": a.NginxToggle, "NginxTest": a.NginxTest,
@@ -390,7 +433,9 @@ func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessag
 		}
 	case "disk":
 		a.files = file.New(clients, run, h.log)
+		a.files.UseRoot(root)
 		a.disk = disk.New(run, a.files)
+		a.disk.UseRoot(root)
 		bindings = map[string]any{
 			"DiskMounts": a.DiskMounts, "DiskUsage": a.DiskUsage,
 			"DiskOverview": a.DiskOverview, "DiskCleanups": a.DiskCleanups,
@@ -398,6 +443,7 @@ func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessag
 		}
 	case "security":
 		a.security = security.New(run)
+		a.security.UseRoot(root)
 		bindings = map[string]any{
 			"SecurityReport": a.SecurityReport, "SecurityPlan": a.SecurityPlan,
 			"SecurityApply": a.SecurityApply, "SecurityPasswordPlan": a.SecurityPasswordPlan,
@@ -416,6 +462,7 @@ func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessag
 		}
 	case "database":
 		a.databases = database.New(run)
+		a.databases.UseRoot(root)
 		bindings = map[string]any{
 			"DatabaseList": a.DatabaseList, "DatabaseCreateSQL": a.DatabaseCreateSQL,
 			"DatabaseCreate": a.DatabaseCreate, "DatabaseDropSQL": a.DatabaseDropSQL,
@@ -434,6 +481,11 @@ func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessag
 		}
 	case "files":
 		bindings = h.fileBindings(ctx)
+		a.files = file.New(clients, run, h.log)
+		a.files.UseRoot(root)
+		bindings["FilesPlanListAsRoot"], bindings["FilesListAsRoot"] = a.FilesPlanListAsRoot, a.FilesListAsRoot
+		bindings["FilesPlanReadAsRoot"], bindings["FilesReadAsRoot"] = a.FilesPlanReadAsRoot, a.FilesReadAsRoot
+		bindings["FilesPlanSaveAsRoot"], bindings["FilesSaveAsRoot"] = a.FilesPlanSaveAsRoot, a.FilesSaveAsRoot
 		a.diag = diag.New(run, clients)
 		bindings["DiagRun"] = a.DiagRun
 		if h.media != nil {
