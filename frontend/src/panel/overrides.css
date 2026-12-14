@@ -1,0 +1,26 @@
+/* What the panel changes about the paint of an applet it did not write.
+   The fork may not edit an upstream component, so a fix that belongs to one
+   arrives here as CSS, loaded after the shared stylesheets and after the
+   applet's own. Every rule is scoped by `html[data-panel-module]`, which
+   main.ts sets from the module the desktop opened: the panel shows one applet,
+   and a rule must never restyle another one's parts. The extra `html` type is
+   what outranks a component's scoped class of the same shape, whatever order
+   the chunks load in. */
+
+/* Saved commands: the applet draws its add control as a bare glyph, because
+   the desktop window's title bar has nothing else in it. In the panel it is the
+   title row's only action, so it is drawn as a button — a bordered, filled
+   control on the same row as the title (see TitleBar.svelte). */
+html[data-panel-module='snippets'] .panel-toolbar .tool {
+  display: flex;
+  padding: 3px 7px;
+  border: 1px solid var(--divider);
+  border-radius: var(--control-radius);
+  background: var(--fill-soft);
+  color: var(--fg-muted);
+}
+
+html[data-panel-module='snippets'] .panel-toolbar .tool:hover {
+  background: var(--row-hover);
+  color: var(--fg);
+}

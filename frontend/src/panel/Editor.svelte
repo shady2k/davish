@@ -68,7 +68,7 @@
   <button disabled={busy || !dirty} onclick={() => void save()}>Save</button>
 </header>
 {#if message}
-  <p role="status">{message}</p>
+  <p class="message" role="status">{message}</p>
 {/if}
 {#if doc !== undefined}
   <div class="editor">
@@ -86,7 +86,7 @@
 
 <style>
   header {
-    padding: 8px;
+    padding: 8px var(--panel-gutter);
     display: flex;
     align-items: center;
     gap: 8px;
@@ -94,6 +94,14 @@
   header span {
     overflow-wrap: anywhere;
     flex: 1;
+  }
+  /* The save's own word sits on the panel's content axis, under the path it
+     is about, instead of against the frame's edge. */
+  .message {
+    margin: 0 0 8px;
+    padding: 0 var(--panel-gutter);
+    font-size: var(--text-sm);
+    color: var(--fg-muted);
   }
   .editor {
     flex: 1;

@@ -6,6 +6,7 @@ import '../lib/styles/reset.css'
 import '../lib/styles/glass.css'
 import '../lib/styles/controls.css'
 import './theme.css'
+import './overrides.css'
 
 import { mount } from 'svelte'
 import { installBindings, serverView, type Bootstrap } from './bindings'
@@ -19,6 +20,9 @@ try {
   if (!response.ok) throw new Error('Panel bootstrap failed.')
   const boot = (await response.json()) as Bootstrap
   document.documentElement.dataset.theme = boot.theme
+  // Which applet is mounted, for the rules in overrides.css that are about one
+  // of them; the value outlives a theme change, the module does not change.
+  document.documentElement.dataset.panelModule = boot.module
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent || event.origin !== boot.parentOrigin) return
     const message = event.data as { type?: unknown; theme?: unknown } | null
