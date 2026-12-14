@@ -1,0 +1,63 @@
+/* What the panel changes about the paint of an applet it did not write.
+   The fork may not edit an upstream component, so a fix that belongs to one
+   arrives here as CSS, loaded after the shared stylesheets and after the
+   applet's own. Every rule is scoped by `html[data-panel-module]`, which
+   main.ts sets from the module the desktop opened: the panel shows one applet,
+   and a rule must never restyle another one's parts. The extra `html` type is
+   what outranks a component's scoped class of the same shape, whatever order
+   the chunks load in. */
+
+/* Saved commands: the applet draws its add control as a bare glyph, because
+   the desktop window's title bar has nothing else in it. In the panel it is the
+   title row's only action, so it is drawn as a button — a bordered, filled
+   control on the same row as the title (see TitleBar.svelte). */
+html[data-panel-module='snippets'] .panel-toolbar .tool {
+  display: flex;
+  padding: 3px 7px;
+  border: 1px solid var(--divider);
+  border-radius: var(--control-radius);
+  background: var(--fill-soft);
+  color: var(--fg-muted);
+}
+
+html[data-panel-module='snippets'] .panel-toolbar .tool:hover {
+  background: var(--row-hover);
+  color: var(--fg);
+}
+
+/* Widgets: a preview is 184 px wide because that is what a small widget is on
+   the desktop. In a frame this narrow, the Docker tile spends most of its width
+   on the badge and cuts the status it exists to show ("No contain…"). The
+   preview takes the width the panel gives it instead, so a status is read
+   whole. */
+html[data-panel-module='widgets'] .preview {
+  width: 100%;
+}
+
+/* Files: the applet's own transfer line can say only how much of the file left
+   the panel, and it says 100% before the host has taken it. The panel's strip
+   says where the upload really is (see Panel.svelte), and one upload has one
+   account, so the applet's is not painted. */
+html[data-panel-module='files'] .count.busy {
+  display: none;
+}
+
+/* Files: the path is breadcrumbs on one nowrap line, cut mid-word at the
+   frame's edge. Let it wrap: a folder is named in full, and a second line at
+   the bottom is cheaper than a name nobody can read. A crumb wider than the
+   row wraps inside itself rather than overflowing. */
+html[data-panel-module='files'] .pathbar {
+  white-space: normal;
+}
+
+html[data-panel-module='files'] .crumbs {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+html[data-panel-module='files'] .crumb {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+  text-align: start;
+}

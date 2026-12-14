@@ -17,6 +17,15 @@
   import Editor from './Editor.svelte'
   import { failureNotice, infoNotice, type PanelNotice } from './notice'
   import { EventsOn } from './runtime'
+  import { uploadPercent, uploads, type UploadPhase } from './uploads.svelte'
+
+  /** How many uploads the strip names before it counts the rest. */
+  const SHOWN = 2
+  const PHASE: Record<UploadPhase, string> = {
+    queued: 'Waiting to upload',
+    sending: 'Uploading',
+    awaiting: 'Waiting for confirmation',
+  }
 
   let {
     app,
@@ -153,6 +162,36 @@
       <Editor {...edit} close={() => (edit = undefined)} />
     {/key}
   {/if}
+  {#if uploads.list.length > 0 && !showingTransfers}
+    <!-- The host has not written a file just because the panel sent every byte:
+         the strip is the one place that says which of the two it is. -->
+    <div class="uploads" role="status" aria-live="polite">
+      {#each uploads.list.slice(0, SHOWN) as u (u.id)}
+        <div class="upload" data-phase={u.phase}>
+          <div class="line">
+            <span class="phase">{PHASE[u.phase]}</span>
+            <span class="where" title={u.dst}>{u.name} → {u.dst}</span>
+            {#if u.phase === 'sending'}
+              <span class="pct">{uploadPercent(u)}%</span>
+            {/if}
+          </div>
+          <div
+            class="track"
+            role="progressbar"
+            aria-label="{PHASE[u.phase]}: {u.name}"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow={uploadPercent(u)}
+          >
+            <div class="fill" style:width="{uploadPercent(u)}%"></div>
+          </div>
+        </div>
+      {/each}
+      {#if uploads.list.length > SHOWN}
+        <span class="more">+{uploads.list.length - SHOWN} more</span>
+      {/if}
+    </div>
+  {/if}
 </main>
 
 <style>
@@ -212,5 +251,76 @@
   }
   .notice button:hover {
     background: var(--accent-soft);
+  }
+  .uploads {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px var(--panel-gutter) 10px;
+    border-top: 1px solid var(--divider);
+    background: var(--content-bg);
+  }
+  .upload {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .line {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    font-size: var(--text-xs);
+  }
+  .phase {
+    flex-shrink: 0;
+    font-weight: 600;
+    color: var(--fg);
+  }
+  /* The name and the path it is going to; the tail of a long one is cut with an
+     ellipsis, and the title carries it whole. */
+  .where {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--fg-muted);
+  }
+  .pct {
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-subtle);
+  }
+  .more {
+    font-size: var(--text-xs);
+    color: var(--fg-subtle);
+  }
+  .track {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--fill-soft);
+    overflow: hidden;
+  }
+  .fill {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width var(--dur) var(--ease-out);
+  }
+  /* The bytes are sent; the file is not written yet. A full bar would say the
+     opposite, so the bar keeps a pending colour until the host answers. */
+  .upload[data-phase='awaiting'] .fill {
+    background: var(--fg-subtle);
+  }
+  .upload[data-phase='queued'] .fill {
+    background: var(--fill-track);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .fill {
+      transition: none;
+    }
   }
 </style>

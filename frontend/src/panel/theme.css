@@ -1,3 +1,9 @@
+/* The panel's content axis: one inset for every header, status line and bar the
+   panel draws, so a title sits on the same edge as the applet's own body. */
+:root {
+  --panel-gutter: 16px;
+}
+
 /* Embedded applets share the panel surface instead of the desktop glass window. */
 :root[data-theme='light'] {
   --fg-on-dark: var(--fg);
