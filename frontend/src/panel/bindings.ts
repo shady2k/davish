@@ -108,6 +108,7 @@ export function installBindings(boot: Bootstrap) {
   let monitor: AbortController | undefined
   let watches = 0
   const logs = new Map<string, AbortController>()
+  const searches = new Map<string, AbortController>()
   function startLog(serverID: string, source: object, asRoot: boolean) {
     const id = crypto.randomUUID()
     const controller = new AbortController()
@@ -121,7 +122,33 @@ export function installBindings(boot: Bootstrap) {
       .finally(() => logs.delete(id))
     return Promise.resolve({ streamID: id, sudo: '' })
   }
+  if (boot.module === 'ollama' && boot.hostKind === 'local') {
+    const events = new AbortController()
+    window.addEventListener('pagehide', () => events.abort(), { once: true })
+    void stream('OllamaEvents', [], events.signal).catch(async (error: unknown) => {
+      if (!events.signal.aborted) showUnavailable((await panelUserError(error)).message)
+    })
+  }
   const app = {
+    async FilesSearch(serverID: string, query: object, token: string) {
+      const controller = new AbortController()
+      searches.set(token, controller)
+      try {
+        const response = await request('FilesSearch', [serverID, query, token], controller.signal)
+        const result: unknown = await response.json()
+        controller.signal.throwIfAborted()
+        return result
+      } catch (error) {
+        if (controller.signal.aborted) throw { code: 'search_stopped' }
+        throw error
+      } finally {
+        if (searches.get(token) === controller) searches.delete(token)
+      }
+    },
+    FilesCancelSearch(token: string) {
+      searches.get(token)?.abort()
+      return Promise.resolve()
+    },
     MonitorWatch(serverID: string) {
       if (++watches === 1) {
         monitor = new AbortController()

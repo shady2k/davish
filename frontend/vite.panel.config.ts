@@ -12,6 +12,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^.*\/wailsjs\/runtime\/runtime$/, replacement: source('./src/panel/runtime.ts') },
+      { find: /^.*\/lib\/api\/files$/, replacement: source('./src/panel/files.ts') },
       { find: /^.*\/lib\/api\/transfer$/, replacement: source('./src/panel/transfer.ts') },
       {
         find: /^.*\/api\/errors$/,

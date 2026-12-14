@@ -46,7 +46,7 @@ func TestSSHCloseCancelsRunningCommand(t *testing.T) {
 		if dec.Decode(&hello) != nil {
 			return
 		}
-		if enc.Encode(map[string]string{"op": "hello", "version": "davish-panel-v5", "hostKind": "ssh"}) != nil {
+		if enc.Encode(map[string]string{"op": "hello", "version": "davish-panel-v6", "hostKind": "ssh"}) != nil {
 			return
 		}
 		for range 2 {

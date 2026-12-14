@@ -28,3 +28,10 @@ it.each([
   expect(result.message).not.toBe(t.errors.INTERNAL)
   if (message) expect(result.message).toBe(message)
 })
+
+it('renders removal permission refusal as an inline error rather than requesting sudo', () => {
+  expect(toUserError({ code: 'delete_permission_denied' })).toMatchObject({
+    code: 'CMD_FAILED',
+    message: t.errors.FS_PERMISSION_DENIED,
+  })
+})

@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	stdpath "path"
@@ -31,10 +32,12 @@ import (
 	"davish/internal/logs"
 	"davish/internal/media"
 	"davish/internal/nginx"
+	"davish/internal/ollama"
 	"davish/internal/packages"
 	"davish/internal/platform"
 	"davish/internal/ports"
 	"davish/internal/security"
+	"davish/internal/shellx"
 	"davish/internal/sshkeys"
 	"davish/internal/svc"
 
@@ -80,6 +83,14 @@ func ServePanel(ctx context.Context, launch PanelLaunch, assets fs.FS, ready fun
 		serverID = sysmon.LocalID
 	}
 	host := &panelHost{bridge: bridge, serverID: serverID, module: launch.Module, log: slog.Default()}
+	if launch.Module == "ollama" && bridge.HostKind() == "local" {
+		host.ollamaEvents = make(chan panelEvent, 256)
+		clients := &panelClients{ctx: ctx, bridge: bridge, id: serverID}
+		auditLog := audit.New(panelDiscardEvents{})
+		host.ollama = ollama.New(clients, panelOllamaDiscovery{clients: clients, log: auditLog},
+			auditLog, host.ollamaEvents, ollama.Options{Dial: host.dialLocalOllama})
+		defer host.ollama.Close()
+	}
 	if launch.Module == "files" {
 		source := &panelMediaSource{ctx: ctx, bridge: bridge, id: serverID}
 		host.media = media.New(source, &lock.Service{}, host.log)
@@ -92,11 +103,13 @@ func ServePanel(ctx context.Context, launch PanelLaunch, assets fs.FS, ready fun
 }
 
 type panelHost struct {
-	bridge   *panel.Bridge
-	serverID string
-	module   string
-	log      *slog.Logger
-	media    *media.Server
+	bridge       *panel.Bridge
+	serverID     string
+	module       string
+	log          *slog.Logger
+	media        *media.Server
+	ollama       *ollama.Service
+	ollamaEvents panelEvents
 }
 
 func (h *panelHost) serveRequest(w http.ResponseWriter, r *http.Request) {
@@ -124,6 +137,9 @@ func (h *panelHost) serveRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case name == "OllamaEvents" && h.ollama != nil && len(args) == 0:
+		h.streamOllamaEvents(w, r)
+		return
 	case name == "MonitorWatch" && h.module == "monitor":
 		if len(args) == 1 && string(args[0]) == `"`+h.serverID+`"` {
 			h.watchMonitor(w, r)
@@ -216,17 +232,70 @@ func (c *panelClients) WaitPlatform(_ context.Context, _ string) platform.OS {
 	return platform.Linux
 }
 
+func (c *panelClients) release() {
+	c.mu.Lock()
+	conns := c.close
+	c.close = nil
+	c.mu.Unlock()
+	for _, conn := range conns {
+		_ = conn.Close()
+	}
+}
+
+type panelOllamaDiscovery struct {
+	clients *panelClients
+	log     *audit.Log
+}
+
+func (p panelOllamaDiscovery) RunInput(ctx context.Context, id, app, line string, stdin []byte) (audit.Result, error) {
+	clients := &panelClients{ctx: ctx, bridge: p.clients.bridge, id: p.clients.id}
+	defer clients.release()
+	result, err := audit.NewRunner(clients, p.log).RunInput(ctx, id, app, line, stdin)
+	clients.mu.Lock()
+	defer clients.mu.Unlock()
+	if clients.refusal != "" {
+		return audit.Result{}, clients.refusal
+	}
+	return result, err
+}
+
+func (h *panelHost) dialLocalOllama(ctx context.Context, serverID, addr string) (net.Conn, error) {
+	if serverID != h.serverID {
+		return nil, apperr.New(apperr.InvalidInput, "panel is bound to one host")
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	if host == "localhost" {
+		host = "127.0.0.1"
+	}
+	if !net.ParseIP(host).IsLoopback() {
+		return nil, apperr.New(apperr.PlatformUnsupported, "The Server Panel connects to Ollama on local loopback addresses.")
+	}
+	return (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(host, port))
+}
+
+func (h *panelHost) streamOllamaEvents(w http.ResponseWriter, r *http.Request) {
+	send, err := panelStream(w)
+	if err != nil {
+		return
+	}
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case event := <-h.ollamaEvents:
+			if send(event.Name, event.Value) != nil {
+				return
+			}
+		}
+	}
+}
+
 func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessage) (any, error) {
 	clients := &panelClients{ctx: ctx, bridge: h.bridge, id: h.serverID, monitor: h.module == "monitor"}
-	defer func() {
-		clients.mu.Lock()
-		conns := clients.close
-		clients.close = nil
-		clients.mu.Unlock()
-		for _, conn := range conns {
-			_ = conn.Close()
-		}
-	}()
+	defer clients.release()
 	run := audit.NewRunner(clients, audit.New(panelDiscardEvents{}))
 	a := &App{ctx: ctx, lock: &lock.Service{}}
 	bindings := map[string]any{}
@@ -332,6 +401,18 @@ func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessag
 		bindings = map[string]any{
 			"SecurityReport": a.SecurityReport, "SecurityPlan": a.SecurityPlan,
 			"SecurityApply": a.SecurityApply, "SecurityPasswordPlan": a.SecurityPasswordPlan,
+		}
+	case "ollama":
+		if h.ollama != nil {
+			a.ollama = h.ollama
+			bindings = map[string]any{
+				"OllamaFind": a.OllamaFind, "OllamaVersion": a.OllamaVersion,
+				"OllamaModels": a.OllamaModels, "OllamaPullLine": a.OllamaPullLine,
+				"OllamaPull": a.OllamaPull, "OllamaPulls": a.OllamaPulls,
+				"OllamaCancelPull": a.OllamaCancelPull, "OllamaDeleteLine": a.OllamaDeleteLine,
+				"OllamaDelete": a.OllamaDelete, "OllamaChat": a.OllamaChat,
+				"OllamaStopChat": a.OllamaStopChat,
+			}
 		}
 	case "database":
 		a.databases = database.New(run)
@@ -496,6 +577,54 @@ func (h *panelHost) fileBindings(ctx context.Context) map[string]any {
 				return err
 			}
 			return b.FilesRename(ctx, from, to)
+		},
+		"FilesSearch": func(id string, query file.SearchQuery, _ string) (file.SearchResult, error) {
+			if err := check(id); err != nil {
+				return file.SearchResult{}, err
+			}
+			result, err := b.FilesSearch(ctx, panel.FileSearchQuery(query))
+			hits := make([]file.SearchHit, 0, len(result.Hits))
+			for _, hit := range result.Hits {
+				hits = append(hits, file.SearchHit(hit))
+			}
+			return file.SearchResult{Hits: hits, Truncated: result.Truncated, Denied: result.Denied, TimedOut: result.TimedOut}, err
+		},
+		"FilesPlanRemove": func(id, name string) (any, error) {
+			if err := check(id); err != nil {
+				return nil, err
+			}
+			plan, err := b.FilesPlanRemove(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			entry := panelFileEntry(plan.File)
+			command := shellx.Cmd("rm", "--", name)
+			if entry.Dir {
+				command = shellx.Cmd("rmdir", "--", name)
+				if plan.NonEmpty {
+					command = shellx.Cmd("rm", "-r", "--", name)
+				}
+			}
+			return struct {
+				file.RemovePlan
+				Version string `json:"version"`
+			}{file.RemovePlan{Entry: entry, NonEmpty: plan.NonEmpty, Command: command.String()}, plan.Version}, nil
+		},
+		"FilesRemove": func(id, name, version string) error {
+			if err := check(id); err != nil {
+				return err
+			}
+			err := b.FilesRemove(ctx, name, version)
+			switch {
+			case errors.Is(err, panel.Failure("version_conflict")):
+				return apperr.New(apperr.FSStale, "path changed since the delete was confirmed")
+			case errors.Is(err, panel.Failure("permission_denied")):
+				// DeleteDialog reserves the generic permission code for plans
+				// with a sudo fallback. Panel removals have no such fallback.
+				return panel.Failure("delete_permission_denied")
+			default:
+				return err
+			}
 		},
 		"FilesAccess": func(id, name string) (file.Access, error) {
 			if err := check(id); err != nil {

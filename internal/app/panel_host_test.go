@@ -10,12 +10,15 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"davish/internal/apperr"
+	"davish/internal/audit"
 	"davish/internal/diag"
+	"davish/internal/ollama"
 	"davish/internal/panel"
 	"davish/internal/sysmon"
 )
@@ -37,7 +40,7 @@ func TestPanelRefusesLocalMonitorDetailAndDesktopActions(t *testing.T) {
 
 func TestPanelFilesRefuseAlternateWritesAndUnboundHost(t *testing.T) {
 	host := panelHost{module: "files", serverID: "panel"}
-	for _, method := range []string{"FilesWrite", "FilesSaveAsRoot", "FilesRemove", "TransferUpload", "SFTPOpenFile"} {
+	for _, method := range []string{"FilesWrite", "FilesSaveAsRoot", "TransferUpload", "SFTPOpenFile"} {
 		if _, err := host.call(t.Context(), method, nil); err == nil {
 			t.Errorf("alternate write %s was admitted", method)
 		}
@@ -52,9 +55,10 @@ func TestPanelFilesRefuseAlternateWritesAndUnboundHost(t *testing.T) {
 }
 
 type panelTestRequest struct {
-	ID   uint32 `json:"id"`
-	Op   string `json:"op"`
-	Kind string `json:"kind"`
+	ID   uint32          `json:"id"`
+	Op   string          `json:"op"`
+	Kind string          `json:"kind"`
+	Args json.RawMessage `json:"args"`
 }
 
 func panelTestSocket(t *testing.T, reply func(panelTestRequest) map[string]any) *panel.Bridge {
@@ -91,7 +95,7 @@ func panelTestSocket(t *testing.T, reply func(panelTestRequest) map[string]any) 
 		dec, enc := json.NewDecoder(conn), json.NewEncoder(conn)
 		var req panelTestRequest
 		if dec.Decode(&req) != nil || req.Op != "hello" ||
-			enc.Encode(map[string]string{"op": "hello", "version": "davish-panel-v5", "hostKind": "ssh"}) != nil {
+			enc.Encode(map[string]string{"op": "hello", "version": "davish-panel-v6", "hostKind": "ssh"}) != nil {
 			return
 		}
 		for {
@@ -210,5 +214,94 @@ func TestPanelDiagKeepsReportAfterCommandTimeout(t *testing.T) {
 	if err != nil || !ok || len(report.Steps) != 3 || report.Steps[1].OK ||
 		!strings.HasPrefix(report.Steps[1].Detail, "CMD_TIMEOUT:") || !report.Steps[2].OK {
 		t.Fatalf("DiagRun = %+v, %v, want a report with the ss timeout and successful docker check", value, err)
+	}
+}
+
+func TestPanelOllamaVersionUsesLocalService(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/version" {
+			t.Errorf("Ollama path = %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"version":"test-local"}`))
+	}))
+	defer server.Close()
+	_, portRaw, err := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := panelHost{module: "ollama", serverID: "panel"}
+	host.ollama = ollama.New(nil, nil, audit.New(panelDiscardEvents{}), panelDiscardEvents{}, ollama.Options{Dial: host.dialLocalOllama})
+	defer host.ollama.Close()
+	request := func(id string) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal([]any{id, "127.0.0.1", port})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/bindings/OllamaVersion", strings.NewReader(string(body)))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		host.serveRequest(w, r)
+		return w
+	}
+	if response := request("panel"); response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != `"test-local"` {
+		t.Fatalf("local Ollama version = %d %s", response.Code, response.Body)
+	}
+	if response := request("different-host"); response.Code != http.StatusBadGateway {
+		t.Fatalf("unbound host version = %d %s", response.Code, response.Body)
+	}
+	host.ollama = nil
+	if response := request("panel"); response.Code != http.StatusBadGateway {
+		t.Fatalf("remote Ollama version = %d %s", response.Code, response.Body)
+	}
+}
+
+func TestPanelFilesForwardsSearchAndVersionedRemoval(t *testing.T) {
+	bridge := panelTestSocket(t, func(req panelTestRequest) map[string]any {
+		switch req.Op {
+		case "file.search":
+			return map[string]any{"op": req.Op, "value": map[string]any{
+				"hits": []map[string]string{{"path": "/fixture/notes.txt"}},
+			}}
+		case "file.planRemove":
+			return map[string]any{"op": req.Op, "value": map[string]any{
+				"file":    map[string]any{"path": "/fixture/notes.txt", "mode": 0o100600},
+				"version": strings.Repeat("a", 64), "nonEmpty": false,
+			}}
+		case "file.remove":
+			var args struct{ Path, Version string }
+			if err := json.Unmarshal(req.Args, &args); err != nil || (args.Path != "/fixture/notes.txt" && args.Path != "/fixture/locked.txt") || args.Version != strings.Repeat("a", 64) {
+				t.Errorf("remove args = %+v, %v", args, err)
+			}
+			if args.Path == "/fixture/locked.txt" {
+				return map[string]any{"op": req.Op, "error": "permission_denied"}
+			}
+			return map[string]any{"op": req.Op, "error": "version_conflict"}
+		default:
+			t.Errorf("unexpected operation %s", req.Op)
+			return map[string]any{"op": req.Op, "error": "unsupported_operation"}
+		}
+	})
+	host := panelHost{module: "files", serverID: "panel", bridge: bridge}
+	for _, tc := range []struct {
+		method, body, want string
+		status             int
+	}{
+		{"FilesSearch", `["panel",{"dir":"/fixture","query":"notes","mode":"name","matchCase":false},"query"]`, `"path":"/fixture/notes.txt"`, http.StatusOK},
+		{"FilesPlanRemove", `["panel","/fixture/notes.txt"]`, strings.Repeat("a", 64), http.StatusOK},
+		{"FilesRemove", `["panel","/fixture/notes.txt","` + strings.Repeat("a", 64) + `"]`, "FS_STALE", http.StatusBadGateway},
+		{"FilesRemove", `["panel","/fixture/locked.txt","` + strings.Repeat("a", 64) + `"]`, "delete_permission_denied", http.StatusBadGateway},
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/bindings/"+tc.method, strings.NewReader(tc.body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		host.serveRequest(w, r)
+		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.want) {
+			t.Errorf("%s = %d %s", tc.method, w.Code, w.Body)
+		}
 	}
 }

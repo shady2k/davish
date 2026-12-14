@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { installBindings } from './bindings'
 import { EventsOn } from './runtime'
 import { toUserError } from './errors'
+import { t } from '../lib/i18n'
 
 function setup(
   event: string,
@@ -107,4 +108,63 @@ it.each([
   await app.MonitorWatch('local')
   expect(await status).toEqual({ serverID: 'local', state: 'error', message })
   expect(await notice).toBe(message)
+})
+
+it('delivers local Ollama events and leaves the remote panel disconnected from Ollama', async () => {
+  const fetch = vi.fn(() =>
+    Promise.resolve(new Response('{"event":"ollama:chat","value":{"streamID":"proof"}}\n')),
+  )
+  vi.stubGlobal('window', { addEventListener: vi.fn() })
+  vi.stubGlobal('fetch', fetch)
+  const boot = {
+    host: 'host',
+    module: 'ollama',
+    parentOrigin: 'https://localhost',
+    theme: 'dark',
+    serverID: 'panel',
+  } as const
+  installBindings({ ...boot, hostKind: 'ssh' })
+  expect(fetch).not.toHaveBeenCalled()
+
+  const progress = nextEvent('ollama:chat')
+  installBindings({ ...boot, hostKind: 'local' })
+  expect(await progress).toEqual({ streamID: 'proof' })
+  expect(fetch).toHaveBeenCalledWith(
+    './api/bindings/OllamaEvents',
+    expect.objectContaining({ body: '[]' }),
+  )
+})
+
+it('cancels the active Files search request through its original token', async () => {
+  setup('unused', () => ({}))
+  vi.stubGlobal(
+    'fetch',
+    (_url: string, options: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        options.signal?.addEventListener('abort', () => reject(options.signal?.reason), {
+          once: true,
+        })
+      }),
+  )
+  const { go } = window as unknown as {
+    go: {
+      app: {
+        App: {
+          FilesSearch: (id: string, query: object, token: string) => Promise<unknown>
+          FilesCancelSearch: (token: string) => Promise<void>
+        }
+      }
+    }
+  }
+  const app = go.app.App
+  const search = app.FilesSearch(
+    'panel',
+    { dir: '/fixture', mode: 'name', query: 'notes' },
+    'search',
+  )
+  const cancelled = expect(
+    search.catch((error: unknown) => toUserError(error).message),
+  ).resolves.toBe(t.files.searchStopped)
+  await app.FilesCancelSearch('search')
+  await cancelled
 })
