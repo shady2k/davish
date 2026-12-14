@@ -5,7 +5,8 @@
   import { decodeBase64, encodeBase64 } from '../lib/api/base64'
   import { binding } from './bindings'
   import Notice from './Notice.svelte'
-  import { infoNotice, refusalNotice, type PanelNotice } from './notice'
+  import { refusalNotice, type PanelNotice } from './notice'
+  import { saveFile } from './save'
 
   let {
     serverID,
@@ -42,20 +43,22 @@
     busy = true
     notice = null
     try {
-      const saved = await binding<{ version: string }>(
-        'FilesSave',
-        serverID,
-        path,
-        encodeBase64(new TextEncoder().encode(current)),
-        { version },
+      // A refused write leaves the version as it was: the editor still holds
+      // what it opened, and the next save is offered against that same version.
+      const result = await saveFile(
+        () =>
+          binding<{ version: string }>(
+            'FilesSave',
+            serverID,
+            path,
+            encodeBase64(new TextEncoder().encode(current)),
+            { version },
+          ),
+        version,
       )
-      version = saved.version
+      version = result.version
       dirty = read() !== current
-      notice = infoNotice('Saved')
-    } catch (error) {
-      // The host refused the write — the file changed under the version this
-      // editor opened — and that is a refusal, not a progress word.
-      notice = refusalNotice(error)
+      notice = result.notice
     } finally {
       busy = false
     }
