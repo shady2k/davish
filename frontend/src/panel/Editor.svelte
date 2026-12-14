@@ -4,7 +4,8 @@
   import { detectLanguage } from '../apps/editor/languages'
   import { decodeBase64, encodeBase64 } from '../lib/api/base64'
   import { binding } from './bindings'
-  import { toUserError } from './errors'
+  import Notice from './Notice.svelte'
+  import { infoNotice, refusalNotice, type PanelNotice } from './notice'
 
   let {
     serverID,
@@ -19,7 +20,7 @@
   } = $props()
   let doc = $state<string>()
   let version = $state('')
-  let message = $state('')
+  let notice = $state<PanelNotice | null>(null)
   let busy = $state(false)
   let dirty = $state(false)
   let read = () => doc ?? ''
@@ -31,7 +32,7 @@
         version = file.version
       })
       .catch((error: unknown) => {
-        message = toUserError(error).message
+        notice = refusalNotice(error)
       })
   })
 
@@ -39,7 +40,7 @@
     if (busy || !version || !dirty) return
     const current = read()
     busy = true
-    message = ''
+    notice = null
     try {
       const saved = await binding<{ version: string }>(
         'FilesSave',
@@ -50,9 +51,11 @@
       )
       version = saved.version
       dirty = read() !== current
-      message = 'Saved'
+      notice = infoNotice('Saved')
     } catch (error) {
-      message = toUserError(error).message
+      // The host refused the write — the file changed under the version this
+      // editor opened — and that is a refusal, not a progress word.
+      notice = refusalNotice(error)
     } finally {
       busy = false
     }
@@ -67,8 +70,8 @@
   <span>{path}</span>
   <button disabled={busy || !dirty} onclick={() => void save()}>Save</button>
 </header>
-{#if message}
-  <p class="message" role="status">{message}</p>
+{#if notice}
+  <Notice {notice} />
 {/if}
 {#if doc !== undefined}
   <div class="editor">
@@ -94,14 +97,6 @@
   header span {
     overflow-wrap: anywhere;
     flex: 1;
-  }
-  /* The save's own word sits on the panel's content axis, under the path it
-     is about, instead of against the frame's edge. */
-  .message {
-    margin: 0 0 8px;
-    padding: 0 var(--panel-gutter);
-    font-size: var(--text-sm);
-    color: var(--fg-muted);
   }
   .editor {
     flex: 1;

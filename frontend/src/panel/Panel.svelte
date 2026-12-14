@@ -1,7 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n'
   import Empty from '../lib/ui/Empty.svelte'
-  import Icon from '../lib/ui/Icon.svelte'
   import { onMount, untrack, type Component } from 'svelte'
   import ViewerApp from '../apps/viewer/ViewerApp.svelte'
   import { viewerRequests } from '../apps/viewer/requests.svelte.js'
@@ -15,6 +14,7 @@
   import type { WindowState } from '../lib/wm/windowManager.svelte'
   import type { Bootstrap } from './bindings'
   import Editor from './Editor.svelte'
+  import Notice from './Notice.svelte'
   import { failureNotice, infoNotice, type PanelNotice } from './notice'
   import { EventsOn } from './runtime'
   import { uploadPercent, uploads, type UploadPhase } from './uploads.svelte'
@@ -114,15 +114,7 @@
 
 <main>
   {#if notice}
-    <div
-      class="notice"
-      class:error={notice.tone === 'error'}
-      role={notice.tone === 'error' ? 'alert' : 'status'}
-    >
-      <Icon name={notice.tone === 'error' ? 'warning' : 'info'} size={14} strokeWidth={2.2} />
-      <span>{notice.message}</span>
-      <button onclick={() => (notice = null)}>Dismiss</button>
-    </div>
+    <Notice {notice} dismiss={() => (notice = null)} />
   {/if}
   {#if Applet}
     <div
@@ -211,46 +203,6 @@
   }
   .applet[hidden] {
     display: none;
-  }
-  .notice {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--divider);
-    font-size: var(--text-sm);
-  }
-  /* A refusal is an error: the surface tint, the danger border and the warning
-     icon carry the tone in both themes, so it cannot be read as body text. */
-  .notice.error {
-    margin: 8px 8px 0;
-    padding: 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
-    border-radius: var(--control-radius);
-    background: color-mix(in srgb, var(--danger) 10%, transparent);
-  }
-  .notice :global(svg) {
-    flex-shrink: 0;
-    color: var(--accent);
-  }
-  .notice.error :global(svg) {
-    color: var(--danger);
-  }
-  .notice span {
-    flex: 1;
-    min-width: 0;
-  }
-  .notice button {
-    border: 0;
-    background: none;
-    padding: 2px 6px;
-    border-radius: var(--control-radius);
-    color: var(--accent);
-    font-weight: 600;
-  }
-  .notice button:hover {
-    background: var(--accent-soft);
   }
   .uploads {
     flex-shrink: 0;
