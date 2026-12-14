@@ -85,12 +85,7 @@ func ServePanel(ctx context.Context, launch PanelLaunch, assets fs.FS, ready fun
 	}
 	host := &panelHost{bridge: bridge, serverID: serverID, module: launch.Module, log: slog.Default()}
 	if launch.Module == "ollama" && bridge.HostKind() == "local" {
-		host.ollamaEvents = make(chan panelEvent, 256)
-		clients := &panelClients{ctx: ctx, bridge: bridge, id: serverID}
-		auditLog := audit.New(panelDiscardEvents{})
-		host.ollama = ollama.New(clients, panelOllamaDiscovery{clients: clients, log: auditLog},
-			auditLog, host.ollamaEvents, ollama.Options{Dial: host.dialLocalOllama})
-		host.ollama.UseRoot(panelRoot{bridge: bridge, serverID: serverID})
+		host.useLocalOllama(ctx)
 		defer host.ollama.Close()
 	}
 	if launch.Module == "files" {
@@ -112,6 +107,15 @@ type panelHost struct {
 	media        *media.Server
 	ollama       *ollama.Service
 	ollamaEvents panelEvents
+}
+
+func (h *panelHost) useLocalOllama(ctx context.Context) {
+	h.ollamaEvents = make(chan panelEvent, 256)
+	clients := &panelClients{ctx: ctx, bridge: h.bridge, id: h.serverID}
+	auditLog := audit.New(panelDiscardEvents{})
+	h.ollama = ollama.New(clients, panelOllamaDiscovery{clients: clients, log: auditLog},
+		auditLog, h.ollamaEvents, ollama.Options{Dial: h.dialLocalOllama})
+	h.ollama.UseRoot(panelRoot{bridge: h.bridge, serverID: h.serverID, optionalRead: true})
 }
 
 func panelHasMetrics(module string) bool {
@@ -352,7 +356,7 @@ func (h *panelHost) call(ctx context.Context, name string, args []json.RawMessag
 	a := &App{ctx: ctx, lock: &lock.Service{}}
 	root := panelRoot{bridge: h.bridge, serverID: h.serverID}
 	switch name {
-	case "CronList", "SecurityReport", "ServicesJournal", "DiskOverview":
+	case "CronList", "SecurityReport", "ServicesJournal", "DiskOverview", "DiskCleanups", "DiskPreview":
 		root.optionalRead = true
 	}
 	bindings := map[string]any{}

@@ -229,6 +229,10 @@ func TestPanelOptionalRootReadsKeepOrdinaryView(t *testing.T) {
 		{"cron", "CronList", `["panel"]`, "@daily /usr/bin/true\n", "", `"command":"/usr/bin/true"`},
 		{"security", "SecurityReport", `["panel"]`, "1000\n", "", `"asRoot":false`},
 		{"services", "ServicesJournal", `["panel","demo.service"]`, "ordinary entry\n", "not seeing messages from other users", `"lines":["ordinary entry"]`},
+		{"disk", "DiskOverview", `["panel","/data",""]`, "as:user\x00--files--\x0010\t/data/fixture\x00", "", `"path":"/data/fixture"`},
+		{"disk", "DiskCleanups", `["panel"]`, "1000\n--logs--\n100 1\n", "", `"id":"logs"`},
+		{"disk", "DiskPreview", `["panel","logs"]`, "10\t/var/log/fixture.log\x00", "", `"path":"/var/log/fixture.log"`},
+		{"ollama", "OllamaFind", `["panel"]`, "#docker\nyes\n", "", `"docker":"denied"`},
 	} {
 		for _, refusal := range []string{"policy_denied", "cancelled"} {
 			t.Run(tc.binding+"/"+refusal, func(t *testing.T) {
@@ -240,7 +244,11 @@ func TestPanelOptionalRootReadsKeepOrdinaryView(t *testing.T) {
 					case "file.readlink", "file.stat", "file.list":
 						return map[string]any{"op": req.Op, "error": "not_found"}
 					case "exec":
-						if panelTestExecFrame(t, req).Privilege == "root" {
+						frame := panelTestExecFrame(t, req)
+						if frame.Privilege == "root" {
+							if tc.binding == "DiskOverview" && !strings.Contains(frame.Line, "sh -c") {
+								t.Errorf("root overview did not use the nested shell: %q", frame.Line)
+							}
 							select {
 							case root <- struct{}{}:
 							default:
@@ -248,13 +256,20 @@ func TestPanelOptionalRootReadsKeepOrdinaryView(t *testing.T) {
 							}
 							return map[string]any{"op": req.Op, "error": refusal}
 						}
+						if tc.module == "ollama" && !strings.Contains(frame.Line, "#docker") {
+							return map[string]any{"op": req.Op, "exit": 1, "stderr": []byte("docker permission denied")}
+						}
 						return map[string]any{"op": req.Op, "stdout": []byte(tc.stdout), "stderr": []byte(tc.stderr)}
 					default:
 						t.Errorf("unexpected request %s", req.Op)
 						return map[string]any{"op": req.Op, "error": "unsupported"}
 					}
 				})
-				host := panelHost{module: tc.module, serverID: "panel", bridge: bridge}
+				host := panelHost{module: tc.module, serverID: "panel", bridge: bridge, log: slog.Default()}
+				if tc.module == "ollama" {
+					host.useLocalOllama(t.Context())
+					t.Cleanup(host.ollama.Close)
+				}
 				w := panelTestBinding(t, &host, tc.binding, tc.args)
 				if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.visible) {
 					t.Fatalf("%s = %d %s, want ordinary data %s", tc.binding, w.Code, w.Body, tc.visible)
