@@ -29,7 +29,12 @@ async function request(name: string, args: unknown[], signal?: AbortSignal) {
   return response
 }
 
-async function stream(name: string, args: unknown[], signal: AbortSignal, localMonitor = false) {
+async function stream(
+  name: string,
+  args: unknown[],
+  signal: AbortSignal,
+  { localMonitor = false, logsAsRoot = false } = {},
+) {
   const response = await request(name, args, signal)
   if (!response.body) throw new Error('The panel stream did not start.')
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -44,7 +49,7 @@ async function stream(name: string, args: unknown[], signal: AbortSignal, localM
         const frame = JSON.parse(line) as { event: string; value: unknown }
         switch (frame.event) {
           case 'logs:end':
-            await emitLogEnd(frame.value as LogEnd)
+            await emitLogEnd(frame.value as LogEnd, logsAsRoot)
             break
           case 'sysmon:status': {
             const { failure, ...status } = frame.value as SysmonStatus & { failure?: unknown }
@@ -77,9 +82,19 @@ interface LogEnd {
   error?: unknown
 }
 
-async function emitLogEnd(event: LogEnd) {
-  // LogsApp checks for a lost connection before formatting other failures.
+async function emitLogEnd(event: LogEnd, asRoot: boolean) {
+  // nocx owns authentication once a Logs stream starts as root.
   const error = event.error ? await panelUserError(event.error) : undefined
+  if (
+    asRoot &&
+    (error?.code === 'CMD_NEEDS_ROOT' ||
+      error?.code === 'SUDO_PASSWORD_REQUIRED' ||
+      error?.code === 'SUDO_PASSWORD_WRONG')
+  ) {
+    emit('logs:end', { ...event, error: { code: 'CMD_FAILED', message: error.detail } })
+    return
+  }
+  // LogsApp checks for a lost connection before formatting other failures.
   emit('logs:end', error?.code === 'CONN_NOT_CONNECTED' ? { ...event, error } : event)
 }
 
@@ -97,9 +112,11 @@ export function installBindings(boot: Bootstrap) {
     const id = crypto.randomUUID()
     const controller = new AbortController()
     logs.set(id, controller)
-    void stream('LogsFollow', [id, { ...source, serverID, asRoot }], controller.signal)
+    void stream('LogsFollow', [id, { ...source, serverID, asRoot }], controller.signal, {
+      logsAsRoot: asRoot,
+    })
       .catch(async (error: unknown) => {
-        if (!controller.signal.aborted) await emitLogEnd({ streamID: id, error })
+        if (!controller.signal.aborted) await emitLogEnd({ streamID: id, error }, asRoot)
       })
       .finally(() => logs.delete(id))
     return Promise.resolve({ streamID: id, sudo: '' })
@@ -109,15 +126,15 @@ export function installBindings(boot: Bootstrap) {
       if (++watches === 1) {
         monitor = new AbortController()
         const { signal } = monitor
-        void stream('MonitorWatch', [serverID], signal, boot.hostKind === 'local').catch(
-          async (error: unknown) => {
-            if (!signal.aborted) {
-              const { message } = await panelUserError(error)
-              showUnavailable(message)
-              emit('sysmon:status', { serverID, state: 'error', message })
-            }
-          },
-        )
+        void stream('MonitorWatch', [serverID], signal, {
+          localMonitor: boot.hostKind === 'local',
+        }).catch(async (error: unknown) => {
+          if (!signal.aborted) {
+            const { message } = await panelUserError(error)
+            showUnavailable(message)
+            emit('sysmon:status', { serverID, state: 'error', message })
+          }
+        })
       }
       return Promise.resolve()
     },
