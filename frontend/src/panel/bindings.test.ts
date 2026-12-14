@@ -13,6 +13,7 @@ function setup(
       app: {
         App: {
           LogsStart: (id: string, source: object) => Promise<unknown>
+          LogsStartAsRoot: (id: string, source: object) => Promise<unknown>
           MonitorWatch: (id: string) => Promise<unknown>
         }
       }
@@ -59,6 +60,26 @@ it.each(['disconnected', 'policy_denied'])('delivers a Logs end event for %s', a
     expect(toUserError(event.error).message).toContain('nocx blocked this action')
   }
 })
+
+it('preserves a request to start the first Logs stream as root', async () => {
+  const app = setup('logs:end', ([streamID]) => ({
+    streamID,
+    error: { code: 'CMD_NEEDS_ROOT', message: 'root required' },
+  }))
+  const ended = nextEvent('logs:end')
+  await app.LogsStart('panel', { kind: 'journal', target: 'test.service' })
+  expect(await ended).toMatchObject({ error: { code: 'CMD_NEEDS_ROOT' } })
+})
+
+it.each(['CMD_NEEDS_ROOT', 'SUDO_PASSWORD_REQUIRED', 'SUDO_PASSWORD_WRONG'])(
+  'reports a terminal Logs failure for %s after starting as root',
+  async (code) => {
+    const app = setup('logs:end', ([streamID]) => ({ streamID, error: { code, message: code } }))
+    const ended = nextEvent('logs:end')
+    await app.LogsStartAsRoot('panel', { kind: 'journal', target: 'test.service' })
+    expect(await ended).toMatchObject({ error: { code: 'CMD_FAILED' } })
+  },
+)
 
 it('makes a remote Monitor refusal visible through the panel notice', async () => {
   const app = setup('sysmon:status', ([serverID]) => ({
