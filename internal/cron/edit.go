@@ -97,7 +97,10 @@ func (s *Service) Apply(ctx context.Context, serverID string, c Change, confirme
 	}
 	if res.Exit != 0 {
 		if strings.Contains(string(res.Stderr), "Permission denied") {
-			return apperr.New(apperr.FSPermissionDenied, "cannot write the backup")
+			if p.Backup != "" {
+				return apperr.New(apperr.FSPermissionDenied, "cannot write the backup")
+			}
+			return apperr.New(apperr.FSPermissionDenied, "cannot replace the crontab")
 		}
 		return apperr.New(apperr.CmdFailed, "crontab refused the new table")
 	}

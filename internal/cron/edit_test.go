@@ -2,9 +2,11 @@ package cron
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
+	"davish/internal/apperr"
 	"davish/internal/audit"
 	"davish/internal/conn"
 	"davish/internal/shellx"
@@ -58,9 +60,10 @@ func TestParseRuns(t *testing.T) {
 }
 
 type panelCronFixture struct {
-	t       *testing.T
-	current string
-	writes  int
+	t           *testing.T
+	current     string
+	writes      int
+	writeResult audit.Result
 }
 
 func (f *panelCronFixture) RunPrivileged(_ context.Context, _, _ string, cmd shellx.Command, privilege conn.ExecPrivilege, stdin []byte) (audit.Result, error) {
@@ -72,9 +75,11 @@ func (f *panelCronFixture) RunPrivileged(_ context.Context, _, _ string, cmd she
 	case slices.Equal(cmd.Args(), []string{"crontab", "-u", "root", "-l"}):
 		return audit.Result{Stdout: []byte(f.current)}, nil
 	case slices.Equal(cmd.Args(), []string{"crontab", "-u", "root", "-"}):
-		f.current = string(stdin)
 		f.writes++
-		return audit.Result{}, nil
+		if f.writeResult.Exit == 0 {
+			f.current = string(stdin)
+		}
+		return f.writeResult, nil
 	default:
 		f.t.Fatalf("unexpected privileged argv %q", cmd.Args())
 		return audit.Result{}, nil
@@ -100,5 +105,27 @@ func TestPanelRootCronWritesTheConfirmedTableOnce(t *testing.T) {
 	}
 	if fixture.writes != 1 || fixture.current != "@daily /bin/true\n@hourly /bin/false\n" {
 		t.Fatalf("writes=%d, contents=%q", fixture.writes, fixture.current)
+	}
+}
+
+func TestPanelRootCronReportsPermissionDeniedOnReplacement(t *testing.T) {
+	fixture := &panelCronFixture{
+		t: t, current: "@daily /bin/true\n",
+		writeResult: audit.Result{Exit: 1, Stderr: []byte("Permission denied")},
+	}
+	service := New(nil, nil)
+	service.UsePanelSudo(fixture)
+	change := Change{Source: SourceRoot, Op: OpAdd, Schedule: "@hourly", Command: "/bin/false"}
+	plan, err := service.Plan(t.Context(), "panel", change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = service.Apply(t.Context(), "panel", change, plan)
+	var refusal *apperr.Error
+	if !errors.As(err, &refusal) || refusal.Code != apperr.FSPermissionDenied || refusal.Message != "cannot replace the crontab" {
+		t.Fatalf("unexpected permission error: %v", err)
+	}
+	if fixture.current != "@daily /bin/true\n" || fixture.writes != 1 {
+		t.Fatal("failed replacement changed the installed table")
 	}
 }

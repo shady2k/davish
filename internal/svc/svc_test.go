@@ -9,6 +9,7 @@ import (
 
 	"davish/internal/apperr"
 	"davish/internal/audit"
+	"davish/internal/conn"
 	"davish/internal/shellx"
 )
 
@@ -233,16 +234,20 @@ func TestPlanRemove(t *testing.T) {
 	}{
 		{
 			name: "package unit run by a timer",
-			st: Status{Unit: "certbot.service", Load: "loaded", Enabled: "static",
-				File: "/lib/systemd/system/certbot.service", TriggeredBy: "certbot.timer"},
+			st: Status{
+				Unit: "certbot.service", Load: "loaded", Enabled: "static",
+				File: "/lib/systemd/system/certbot.service", TriggeredBy: "certbot.timer",
+			},
 			mode: RemoveMask,
 			cmd:  "systemctl mask --now certbot.service certbot.timer && systemctl reset-failed certbot.service",
 			sudo: "sudo systemctl mask --now certbot.service certbot.timer && sudo systemctl reset-failed certbot.service",
 		},
 		{
 			name: "admin unit",
-			st: Status{Unit: "btpanel.service", Load: "loaded", Enabled: "enabled",
-				File: "/etc/systemd/system/btpanel.service"},
+			st: Status{
+				Unit: "btpanel.service", Load: "loaded", Enabled: "enabled",
+				File: "/etc/systemd/system/btpanel.service",
+			},
 			mode: RemoveDelete,
 			cmd: "systemctl disable --now btpanel.service && systemctl reset-failed btpanel.service && " +
 				"rm -- /etc/systemd/system/btpanel.service && systemctl daemon-reload",
@@ -328,6 +333,46 @@ func TestActFallsBackToRoot(t *testing.T) {
 	asRoot = nil
 	if err := s.Act(context.Background(), "srv", "davish-ok.service", ActionRestart); err != nil || asRoot != nil {
 		t.Errorf("allowed: %v, as root %v", err, asRoot)
+	}
+}
+
+type panelSudoFunc func(context.Context, string, string, shellx.Command, conn.ExecPrivilege, []byte) (audit.Result, error)
+
+func (f panelSudoFunc) RunPrivileged(ctx context.Context, id, module string, cmd shellx.Command, privilege conn.ExecPrivilege, stdin []byte) (audit.Result, error) {
+	return f(ctx, id, module, cmd, privilege, stdin)
+}
+
+func TestActDelegatesOnlyPermissionRefusalToPanelSudo(t *testing.T) {
+	const unit = "demo.service"
+	for _, tc := range []struct {
+		name      string
+		ordinary  audit.Result
+		protected audit.Result
+		wantCalls int
+		wantCode  apperr.Code
+	}{
+		{name: "permission refused", ordinary: audit.Result{Exit: 1, Stderr: []byte("Interactive authentication required")}, wantCalls: 1},
+		{name: "ordinary success"},
+		{name: "ordinary service failure", ordinary: audit.Result{Exit: 1}, wantCode: apperr.CmdFailed},
+		{name: "protected service failure", ordinary: audit.Result{Exit: 1, Stderr: []byte("Permission denied")}, protected: audit.Result{Exit: 1}, wantCalls: 1, wantCode: apperr.CmdFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &script{results: map[string]audit.Result{"systemctl restart " + unit: tc.ordinary}}
+			s := New(runner)
+			calls := 0
+			s.UsePanelSudo(panelSudoFunc(func(_ context.Context, id, module string, cmd shellx.Command, privilege conn.ExecPrivilege, stdin []byte) (audit.Result, error) {
+				calls++
+				if id != "srv" || module != "services" || privilege != conn.SystemdUnit ||
+					!reflect.DeepEqual(cmd.Args(), []string{"systemctl", "restart", unit}) || len(stdin) != 0 {
+					t.Fatalf("unexpected panel intent for %s/%s: %s %q, stdin %d bytes", id, module, privilege, cmd.Args(), len(stdin))
+				}
+				return tc.protected, nil
+			}))
+			err := s.Act(t.Context(), "srv", unit, ActionRestart)
+			if codeOf(err) != tc.wantCode || calls != tc.wantCalls || len(runner.lines) != 1 {
+				t.Fatalf("action error=%v, ordinary attempts=%v, privileged attempts=%d", err, runner.lines, calls)
+			}
+		})
 	}
 }
 
