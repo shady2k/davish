@@ -45,6 +45,11 @@ try {
   ])
   const app = getApp(boot.module)
   if (!app) throw new Error('This applet is unavailable.')
+  // The theme the applet was written for, for theme.css: an applet the desktop
+  // draws on dark glass is painted on the panel's light surface here, and its
+  // "on dark" tokens follow the body palette; a light applet's own dark surfaces
+  // keep them.
+  document.documentElement.dataset.panelAppletTheme = app.theme
   servers.list = [serverView(boot)]
   servers.activeId = boot.serverID
   servers.ready = true
