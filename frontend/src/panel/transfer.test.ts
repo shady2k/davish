@@ -1,4 +1,5 @@
 import { afterEach, assert, expect, it, vi } from 'vitest'
+import { landingKey, transfers } from '../lib/stores/transfers.svelte'
 import { toUserError } from './errors'
 import { EventsOn } from './runtime'
 import { transferCancel, transferPickFiles, transferPlanUpload, transferUpload } from './transfer'
@@ -132,5 +133,36 @@ it.each([
     await vi.waitFor(() => expect(done).toHaveBeenCalledWith(message))
   } finally {
     stop()
+  }
+})
+
+it('gives Files a landing counter before the first upload can complete', async () => {
+  usePicker(new File(['payload'], 'first.txt'))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ code: 'not_found' }, { status: 404 })),
+  )
+  const request = Object.assign(new EventTarget(), {
+    upload: new EventTarget(),
+    open: vi.fn(),
+    setRequestHeader: vi.fn(),
+    send: vi.fn(),
+    abort: () => request.dispatchEvent(new Event('abort')),
+  })
+  vi.stubGlobal('XMLHttpRequest', function () {
+    return request
+  })
+  const dir = '/first-upload'
+  const key = landingKey('local', dir)
+  expect(transfers.landed[key]).toBeUndefined()
+  const [local] = await transferPickFiles('Upload')
+  assert(local)
+  const [job] = await transferUpload('local', dir, [{ local, replace: false }])
+  assert(job)
+  try {
+    expect(transfers.landed[key]).toBe(0)
+  } finally {
+    await transferCancel(job.id)
+    delete transfers.landed[key]
   }
 })

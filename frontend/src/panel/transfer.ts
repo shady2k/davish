@@ -124,6 +124,8 @@ export async function transferUpload(
   dir: string,
   requests: UploadRequest[],
 ): Promise<Job[]> {
+  // Load the stores after the panel has installed its runtime.
+  const { landingKey, transfers } = await import('../lib/stores/transfers.svelte')
   const planned = []
   try {
     for (const { local, replace } of requests) {
@@ -147,6 +149,10 @@ export async function transferUpload(
   } catch (error) {
     for (const { job } of planned) releaseDestination(destinationKey(job.serverID, job.dst))
     throw error
+  }
+  if (planned.length > 0) {
+    // The applet refreshes when a known folder's landing counter changes.
+    transfers.landed[landingKey(serverID, dir)] ??= 0
   }
   for (const { file, job } of planned) {
     const upload = { job, controller: new AbortController(), started: false }
