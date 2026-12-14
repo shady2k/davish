@@ -15,7 +15,7 @@ func TestBridgeRejectsDifferentVersion(t *testing.T) {
 		var hello bridgeRequest
 		if json.NewDecoder(server).Decode(&hello) == nil {
 			_ = json.NewEncoder(server).Encode(map[string]string{
-				"op": "hello", "version": "davish-panel-v4", "hostKind": "ssh",
+				"op": "hello", "version": "davish-panel-v6", "hostKind": "ssh",
 			})
 		}
 	}()
@@ -37,7 +37,7 @@ func TestFileMutationsUseDeclaredOperations(t *testing.T) {
 			return
 		}
 		if err := enc.Encode(map[string]string{
-			"op": "hello", "version": "davish-panel-v6", "hostKind": "ssh",
+			"op": "hello", "version": wireVersion, "hostKind": "ssh",
 		}); err != nil {
 			serverErrors <- err
 			return
@@ -102,7 +102,7 @@ func TestFileSaveSendsWholeVersionAndReturnsConflict(t *testing.T) {
 		if dec.Decode(&hello) != nil {
 			return
 		}
-		if enc.Encode(map[string]string{"op": "hello", "version": "davish-panel-v6", "hostKind": "ssh"}) != nil {
+		if enc.Encode(map[string]string{"op": "hello", "version": wireVersion, "hostKind": "ssh"}) != nil {
 			return
 		}
 		var req bridgeRequest

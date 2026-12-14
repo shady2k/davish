@@ -95,7 +95,7 @@ func panelTestSocket(t *testing.T, reply func(panelTestRequest) map[string]any) 
 		dec, enc := json.NewDecoder(conn), json.NewEncoder(conn)
 		var req panelTestRequest
 		if dec.Decode(&req) != nil || req.Op != "hello" ||
-			enc.Encode(map[string]string{"op": "hello", "version": "davish-panel-v6", "hostKind": "ssh"}) != nil {
+			enc.Encode(map[string]string{"op": "hello", "version": "davish-panel-v7", "hostKind": "ssh"}) != nil {
 			return
 		}
 		for {

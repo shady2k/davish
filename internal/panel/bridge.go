@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	wireVersion = "davish-panel-v6"
+	wireVersion = "davish-panel-v7"
 	maxFrame    = 4 << 20
 	wireTimeout = 5 * time.Second
 )
